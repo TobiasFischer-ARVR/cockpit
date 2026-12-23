@@ -1519,6 +1519,8 @@ function sheetEinstellungen(reiter) {
           "Der jetzige Stand wird vorher in den Download-Ordner gesichert.")) return;
       datenstandBackup("cockpit-vor-kategorien-");
       kategorienUmstellen(plan);
+      bf.kategorie = [];      // alte Namen gibt es als Filter nicht mehr
+      pf.kategorie = "";
       listeVeraltet = true;
       datenstandPersistieren();
       kListe.innerHTML = "";
@@ -9468,6 +9470,14 @@ function wpVerschieben(wp, montag, id, zielMontag, tag) {
   return true;
 }
 
+// Offene Aufgabe gleichen Namens unter "Liegen geblieben" der Zielwoche: beim
+// Anlegen einer Woche werden offene Punkte dorthin KOPIERT, das Verschieben
+// des Originals ergaebe sonst zwei.
+function wpKopieIn(woche, text) {
+  return (wpOrtListe(woche, { art: "liegen" }) || []).find((a) => a && a.text === text &&
+    (!a.zustand || a.zustand === "offen")) || null;
+}
+
 // Text eines Text-Abschnitts: Notizen am alten Platz, eigene in w.extra.
 function wpText(woche, id) {
   if (!woche) return "";
@@ -10127,6 +10137,9 @@ function sheetWpAufgabe(montag, ort, id) {
     if (!t) { banner("Bitte einen Text eintragen."); return; }
     const weg = id && (ziel.montag !== montag || ziel.tag !== vonTag);
     if (weg && ziel.tag < 0) { banner("Bitte einen Tag wählen."); return; }
+    const kopie = weg && ziel.montag !== montag && wpKopieIn(wp.wochen[ziel.montag], a.text);
+    if (kopie && !confirm("Diese Aufgabe liegt in der nächsten Woche schon unter „Liegen geblieben“. " +
+        "Die Kopie dort ersetzen?\n\nAbbrechen = nichts verschieben.")) return;
     const neuUnter = unter.map((u) => ({ id: u.id || wpId(), text: String(u.text || "").trim(),
       zustand: u.zustand })).filter((u) => u.text);
     const z = zustand.wert();
@@ -10140,6 +10153,11 @@ function sheetWpAufgabe(montag, ort, id) {
         g.zustand = z;
         g.unter = neuUnter.map((u) => Object.assign(alt.get(u.id) || {}, u));
         if (weg) wpVerschieben(w, montag, id, ziel.montag, ziel.tag);
+        if (kopie) {
+          const l = wpOrtListe(w.wochen[ziel.montag], { art: "liegen" }) || [];
+          const i = l.findIndex((x) => x && x.id === kopie.id);
+          if (i >= 0) l.splice(i, 1);
+        }
       });
     } else {
       // Hoechstzahl erst beim Speichern aus dem AKTUELLEN Stand (Codex v232,
@@ -11202,7 +11220,7 @@ function sheetPreise() {
     return true;
   });
   for (const p of neu.pakete) cent(`${p.name}, ${p.videos} ${p.videos === 1 ? "Video" : "Videos"}`, p);
-  for (const n of neu.nutzung.filter((x) => x.prozent !== 0)) {
+  for (const n of neu.nutzung.slice(1)) {   // 0 = eigene Kanaele, immer inklusive
     feld(n.name + " (%, leer = nach Absprache)", n.prozent === null ? "" : String(n.prozent), (t) => {
       const w = t.trim();
       if (w && !/^\d{1,3}$/.test(w)) return false;
@@ -11217,8 +11235,7 @@ function sheetPreise() {
   hinweis.value = neu.hinweis || "";
   wrap.append(el("div", "stand", "Hinweis unter Preisliste und Angebot"), hinweis);
   const okZ = el("div", "chips");
-  const ok = el("button", "chip haupt", "✓ Speichern");
-  ok.onclick = () => {
+  const ok = autKnopf("✓ Speichern", () => {
     const falsch = pruefen.map((p) => p()).filter(Boolean);
     if (falsch.length) { banner("Bitte prüfen: " + falsch[0]); return; }
     neu.hinweis = hinweis.value.trim();
@@ -11226,7 +11243,7 @@ function sheetPreise() {
     listeVeraltet = true;
     datenstandPersistieren();
     history.back();
-  };
+  }, true);
   okZ.append(ok);
   wrap.append(okZ);
   sheetOeffnen("Preise ändern", wrap);
@@ -11354,12 +11371,20 @@ function autKarte(pille, rechts, titel, kontext, ziel, rot) {
 }
 function autKnopf(text, tun, haupt) {
   const b = el("button", "chip" + (haupt ? " haupt" : ""), text);
-  b.onclick = tun;
+  let zuletzt = -1000;
+  b.onclick = (e) => {   // Doppeltipp: sonst zwei Eintraege oder zwei Schritte
+    if (e.timeStamp - zuletzt < 500) return;
+    zuletzt = e.timeStamp;
+    tun();
+  };
   return b;
 }
 
 // Ein Formular fuer alle vier Bereiche. felder: [Schluessel, Beschriftung, Art, Auswahl].
-function autFormular(titel, felder, objekt, fertig, loeschen) {
+// zurueck: gesetzt, wenn schon ein Blatt offen ist. Dann wird das Formular eine
+// Ebene DARIN (wie formularKnopf), sonst liefe die Zurueck-Geste danach ins
+// Leere. Zeichnet das Blatt neu und liefert seinen Titel.
+function autFormular(titel, felder, objekt, fertig, loeschen, zurueck) {
   const wrap = el("div");
   const lesen = felder.map(([key, label, art, auswahl]) => {
     const i = el(art === "wahl" ? "select" : art === "text" ? "textarea" : "input",
@@ -11387,14 +11412,20 @@ function autFormular(titel, felder, objekt, fertig, loeschen) {
     loeschen();
     autorinSpeichern();
     listeVeraltet = true;
-    history.back();
+    if (zurueck) { sheetEbene = null; history.go(-2); } else history.back();
   }));
   wrap.append(z);
-  sheetOeffnen(titel, wrap);
+  if (!zurueck) { sheetOeffnen(titel, wrap); return; }
+  const kopf = document.querySelector("#schleier .titel"), rumpf = document.querySelector("#schleier .sheet-inhalt");
+  const alt = [...rumpf.childNodes];
+  kopf.textContent = titel;
+  rumpf.replaceChildren(wrap);
+  sheetEbene = () => { rumpf.replaceChildren(...alt); kopf.textContent = zurueck(); };
+  history.pushState({ sheet: true }, "");
 }
-function autEintrag(liste, titel, felder, objekt, neu) {
+function autEintrag(liste, titel, felder, objekt, neu, zurueck) {
   autFormular(titel, felder, objekt, () => { if (neu) autorin[liste].push(objekt); },
-    neu ? null : () => { autorin[liste].splice(autorin[liste].indexOf(objekt), 1); });
+    neu ? null : () => { autorin[liste].splice(autorin[liste].indexOf(objekt), 1); }, zurueck);
 }
 
 function renderAutorin(teil) {
@@ -11513,7 +11544,8 @@ function sheetAutProjekt(art, x) {
       autFormular("Bearbeiten", autProjektFelder(art), x, () => {
         // Der Buchtitel ist zugleich Kategorie im Marketing: mitziehen.
         if (art === "buecher") for (const mk of autorin.marketing) if (mk.kategorie === alt) mk.kategorie = x.titel;
-      }, () => { autorin[art].splice(autorin[art].indexOf(x), 1); });
+        if (autFilter.kategorie === alt) autFilter.kategorie = x.titel;
+      }, () => { autorin[art].splice(autorin[art].indexOf(x), 1); }, () => { bau(); return x.titel; });
     }));
     wrap.append(z);
   }
@@ -11551,22 +11583,27 @@ function autBlogger(c) {
 }
 function sheetAutBlogger(b) {
   const wrap = el("div");
-  for (const [key, label] of BLOGGER_FELDER.slice(1)) if (b[key]) wrap.append(el("div", "stand", label), el("div", null,
-    key === "sterne" ? "⭐".repeat(Number(b[key])) : b[key]));
-  const laufend = autorin.koops.some((k) => k.blogger === b.id && !k.archiv);
-  const z = el("div", "chips");
-  const start = autKnopf("＋ Kooperation starten", () => {
-    const buecher = autorin.buecher.filter((x) => !x.archiv);
-    if (!buecher.length) { banner("Erst ein Buchprojekt anlegen."); return; }
-    autEintrag("koops", "Kooperation mit " + b.name, [["buch", "Welches Buch?", "wahl", buecher.map((x) => [x.id, x.titel])],
-      ["termin", "Anfragen am", "datum"]], { id: wpId(), blogger: b.id, schritt: 0, termin: isoInTagen(0), archiv: false }, true);
-  }, true);
-  start.disabled = laufend;
-  z.append(start, autKnopf("✎ Bearbeiten", () => autFormular("Bearbeiten", BLOGGER_FELDER, b, () => {},
-    autorin.koops.some((k) => k.blogger === b.id) ? null : () => { autorin.blogger.splice(autorin.blogger.indexOf(b), 1); })));
-  wrap.append(z);
-  if (laufend) wrap.append(el("div", "kontext", "Mit diesem Blogger läuft schon eine Kooperation."));
+  bau();
   sheetOeffnen(b.name, wrap);
+  function bau() {
+    wrap.innerHTML = "";
+    for (const [key, label] of BLOGGER_FELDER.slice(1)) if (b[key]) wrap.append(el("div", "stand", label), el("div", null,
+      key === "sterne" ? "⭐".repeat(Number(b[key])) : b[key]));
+    const laufend = autorin.koops.some((k) => k.blogger === b.id && !k.archiv);
+    const z = el("div", "chips");
+    const start = autKnopf("＋ Kooperation starten", () => {
+      const buecher = autorin.buecher.filter((x) => !x.archiv);
+      if (!buecher.length) { banner("Erst ein Buchprojekt anlegen."); return; }
+      autEintrag("koops", "Kooperation mit " + b.name, [["buch", "Welches Buch?", "wahl", buecher.map((x) => [x.id, x.titel])],
+        ["termin", "Anfragen am", "datum"]], { id: wpId(), blogger: b.id, schritt: 0, termin: isoInTagen(0), archiv: false }, true, () => { bau(); return b.name; });
+    }, true);
+    start.disabled = laufend;
+    z.append(start, autKnopf("✎ Bearbeiten", () => autFormular("Bearbeiten", BLOGGER_FELDER, b, () => {},
+      autorin.koops.some((k) => k.blogger === b.id) ? null : () => { autorin.blogger.splice(autorin.blogger.indexOf(b), 1); },
+      () => { bau(); return b.name; })));
+    wrap.append(z);
+    if (laufend) wrap.append(el("div", "kontext", "Mit diesem Blogger läuft schon eine Kooperation."));
+  }
 }
 
 function autKoops(c) {
