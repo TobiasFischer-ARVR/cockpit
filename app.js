@@ -11270,7 +11270,18 @@ function preisSchieben(liste, i, d, fest) {
   [liste[i], liste[j]] = [liste[j], liste[i]];
   return true;
 }
-// Eigene Nutzung und Extras (Tobias 23.12.): hinzufuegen, sortieren, loeschen.
+// Erster Fehler in den Namen einer Liste, sonst "".
+function preisNamenFehler(liste) {
+  const da = new Set();
+  for (const x of liste) {
+    const n = x.name.trim().toLowerCase();
+    if (!n) return "Ein Name ist leer.";
+    if (da.has(n)) return `„${x.name.trim()}“ gibt es doppelt.`;
+    da.add(n);
+  }
+  return "";
+}
+// Eigene Nutzung und Extras (Tobias 23.12.): hinzufuegen, umbenennen, sortieren, loeschen.
 // Gearbeitet wird auf einer Kopie, erst "Speichern" uebernimmt sie.
 function sheetPreisKategorien() {
   const neu = JSON.parse(JSON.stringify(preiseDaten()));
@@ -11279,6 +11290,7 @@ function sheetPreisKategorien() {
   const offen = [];
   const bereich = (titel, liste, fest, wertLabel, wertText, lesen) => {
     const rumpf = el("div");
+    let offenerName = null;   // Eintrag, dessen Name gerade ein Feld ist
     const zeichnen = () => {
       rumpf.innerHTML = "";
       liste.forEach((x, i) => {
@@ -11290,7 +11302,25 @@ function sheetPreisKategorien() {
           b.onclick = () => { tun(); zeichnen(); };
           return b;
         };
-        z.append(el("span", "aut-text", `${x.name} · ${wertText(x)}`));
+        if (x === offenerName) {
+          const feld = el("input", "feld");
+          feld.value = x.name;
+          feld.setAttribute("aria-label", "Neuer Name");
+          feld.oninput = () => { x.name = feld.value; };   // geprueft wird beim Speichern
+          const fertig = () => { offenerName = null; zeichnen(); };
+          feld.onkeydown = (e) => { if (e.key === "Enter") fertig(); };
+          z.append(feld, knopf("✓", "übernehmen", false, () => { offenerName = null; }));
+          rumpf.append(z);
+          feld.focus();
+          return;
+        }
+        if (i < fest) z.append(el("span", "aut-text", `${x.name} · ${wertText(x)}`));
+        else {
+          const nameB = el("button", "wp-text", `${x.name} · ${wertText(x)} ✎`);
+          nameB.setAttribute("aria-label", x.name + " umbenennen");
+          nameB.onclick = () => { offenerName = x; zeichnen(); };
+          z.append(nameB);
+        }
         if (i >= fest) z.append(
           knopf("▲", "nach oben", i <= fest, () => preisSchieben(liste, i, -1, fest)),
           knopf("▼", "nach unten", i === liste.length - 1, () => preisSchieben(liste, i, 1, fest)),
@@ -11335,6 +11365,9 @@ function sheetPreisKategorien() {
   const okZ = el("div", "chips");
   okZ.append(autKnopf("✓ Speichern", () => {
     if (offen.some((f) => f())) { banner("Erst „＋ Hinzufügen“ tippen oder die Felder leeren."); return; }
+    const falsch = preisNamenFehler(neu.nutzung) || preisNamenFehler(neu.extras);
+    if (falsch) { banner(falsch); return; }
+    for (const x of [...neu.nutzung, ...neu.extras]) x.name = x.name.trim();
     datenstand.preise = neu;
     // Die Auswahl merkt sich Plaetze in der Liste, die stimmen jetzt nicht mehr.
     preisWahl.nutzung = 0;
