@@ -4904,7 +4904,7 @@ function kategorienPlan(marken) {
   return (marken || []).map((m) => {
     const alt = kategorieVon(m), neu = kategorieNeu(alt);
     const kopie = m.pitchliste ? m.pitchliste.kategorie || "" : neu;
-    return { m, alt, neu, kopie, premium: /\(premium\)$/i.test(alt.trim()) };
+    return { m, alt, neu, kopie, premium: [alt, kopie].some((x) => /\(premium\)$/i.test(x.trim())) };
   }).filter((x) => x.alt !== x.neu || x.kopie !== x.neu);
 }
 function kategorienUmstellen(plan) {
@@ -14267,9 +14267,10 @@ function bestandDateiBefunde(marken, dateien) {
       const zustand = bookSollOrdner(m);
       if (haken && zustand && gross(zustand) !== soll &&
           (imKundenbereich(m) || !istRatingOrdner(ort.ordner) ||
-           // D, D1-D3: beide in "D Brands", das Rating passt also - nur der
-           // Unterordner nicht. Den Fall sieht kein anderer Abgleich.
-           (zustand[0] === "D" && soll[0] === "D"))) {
+           // Alles rund um D1-D3 (auch D1 -> B gescheitert): den Fall sieht
+           // kein anderer Abgleich.
+           (zustand[0] === "D" && soll[0] === "D") ||
+           /^D[1-3]$/.test(gross(zustand)) || /^D[1-3]$/.test(soll))) {
         fehler.push({ name: m.name, art: "book-zustand", ordner: ort.ordner,
           text: "Book liegt in „" + bookOrdnerName(ort.ordner) + "“, "
                 + "gehört nach „" + bookOrdnerName(zustand) + "“" });
@@ -19252,6 +19253,22 @@ async function cloudETagLesen() {
   const j = r && r.ok ? await r.json().catch(() => null) : null;
   return j && ETAG_MUSTER.test(String(j.eTag || "")) ? String(j.eTag) : null;
 }
+// Ist die Datei in OneDrive nachweislich da, aber kein gueltiges JSON (leer,
+// abgeschnitten)? Dann ihren Rohinhalt sichern, damit sie ersetzt werden darf -
+// sonst kaeme ab da nie wieder ein Stand in OneDrive an. Im Zweifel false.
+async function cloudDefektSichern() {
+  const r = await OD.graphRoh(OD_DATENSTAND());
+  const roh = r && r.ok ? await r.text().catch(() => null) : null;
+  if (roh === null) return false;
+  try { JSON.parse(roh); return false; } catch (_) {}
+  const kopie = "cockpit-defekt-" + lokalIso().slice(0, 19).replace("T", "-").replace(/:/g, "") + ".json";
+  const k = await OD.graphRoh(OD_DATENSTAND().replace("datenstand.json", kopie),
+    { method: "PUT", headers: { "Content-Type": "text/plain" }, body: roh });
+  if (!k || !k.ok) return false;
+  logZeile("stand-cloud-defekt", { ...logMehr({ zeichen: roh.length }) });
+  banner("Die Datei in OneDrive war beschädigt. Sie ist gesichert und wird durch den Stand dieses Geräts ersetzt.");
+  return true;
+}
 // Schreiben mit Schutz. Rueckgabe true/false wie graphPutLeise.
 async function cloudSicherSchreiben(stand) {
   if (konfliktOffen) return false;
@@ -19265,7 +19282,7 @@ async function cloudSicherSchreiben(stand) {
       if (eTag === null) return false;
       if (eTag) {
         const cloud = await OD.graphLeise(OD_DATENSTAND());
-        if (!cloud) return false;
+        if (!cloud && !(await cloudDefektSichern())) return false;
         if (cloudFremd(cloud)) {
           // Tobias' Geraet hat seinen eigenen Weg fuer diese Frage (Punkt 84).
           if (einst.abendKnopf) fremderStand = true;
@@ -19640,7 +19657,12 @@ async function datenstandLaden() {
       String(b[0].geaendert || "").localeCompare(String(a[0].geaendert || "")));
   }
   if (cloud) konfliktOffen = konflikt;
-  if (!(await standWahlKlaeren(kandidaten, konflikt))) return;
+  if (!(await standWahlKlaeren(kandidaten, konflikt))) {
+    // Vertagt beim Kaltstart: ohne Stand stuende die App leer da. konfliktOffen
+    // haelt das Hochladen weiter an.
+    if (konflikt && konfliktOffen && !datenstand) geraetEinsetzen(geraet);
+    return;
+  }
   // Gleicher Stand hier und dort ist auch gesehen: datenstandUebernehmen() lehnt ihn
   // als "nicht neuer" ab, der Merker unten kaeme dann nie (Pruefung 23.12., Fund 1).
   const gesehen = () => {
