@@ -1,6 +1,5 @@
 // Cockpit-PWA: Hash-Routing ueber vier Ansichten + Detail-Sheets.
-//   #/            Heute (was faellig ist)
-//   #/mehr        Hauptmenue (neutrale Huelle - spaeter mehrere Bereiche)
+//   #/            Start: Kennzahlen, Heute, Marken
 //   #/ugc         UGC KPI-Dashboard: Monats-Chips, Kacheln mit Sparkline, Brand-Container
 //   #/ugc/<name>  Firmen-Karten einer Brand-Gruppe
 //   #/buecher     Autorin (Buchprojekte, Marketing, Blogger), eigene Datenbank
@@ -2398,7 +2397,7 @@ function backupLaden() {
   inp.click();
 }
 
-// Info-Button (Tobias 30.08.): kontextabhaengig - im Hauptmenue Infos zur
+// Info-Button (Tobias 30.08.): kontextabhaengig - ohne UGC-Ansicht Infos zur
 // App allgemein, im UGC-Bereich Infos zum Dashboard (was zaehlen die
 // Kacheln? Genau die Fragen, die sonst per Chat geklaert werden muessen).
 // Versteckter Schalter fuer "Andreas Stand holen" (v169).
@@ -2440,10 +2439,13 @@ function sheetHilfe() {
   suche.setAttribute("aria-label", "Hilfe durchsuchen");
   const leer = el("div", "stand", "Dazu gibt es noch keine Antwort. Versuch ein anderes Wort.");
   leer.hidden = true;
-  const info = el("details", "hilfe-frage");
-  info.append(el("summary", null, "ⓘ " + (location.hash.startsWith("#/ugc") || location.hash === "#/pitchliste"
-    ? "Was bedeuten die Zahlen?" : "Version, Update und Datenstand")), infoInhalt());
-  wrap.append(suche, leer, info);
+  // Beides auf jeder Seite: die Startseite ist jetzt Dashboard und Einstieg zugleich.
+  const info = [["Was bedeuten die Zahlen?", true], ["Version, Update und Datenstand", false]].map(([t, zahlen]) => {
+    const d = el("details", "hilfe-frage");
+    d.append(el("summary", null, "ⓘ " + t), infoInhalt(zahlen));
+    return d;
+  });
+  wrap.append(suche, leer, ...info);
   const gruppen = [...new Set(HILFE.map((h) => h.bereich))].map((bereich) => {
     const g = el("div");
     g.append(el("div", "info-titel", bereich));
@@ -2468,17 +2470,17 @@ function sheetHilfe() {
     for (const { fragen } of gruppen)     // wenige Treffer gleich aufklappen
       for (const f of fragen) f.d.open = worte.length > 0 && treffer <= 3;
     leer.hidden = treffer > 0;
-    info.hidden = worte.length > 0;
+    for (const d of info) d.hidden = worte.length > 0;
   };
   sheetOeffnen("Hilfe", wrap);
 }
 
 // Steckt seit Demo 2 (23.12.) in der Hilfe: der zweite Knopf oben schnitt Titel ab.
-function infoInhalt() {
+function infoInhalt(zahlen) {
   const wrap = el("div");
   const titel = (t) => el("div", "info-titel", t);
   const zeile = (t) => el("div", "stand", t);
-  if (location.hash.startsWith("#/ugc") || location.hash === "#/pitchliste") {
+  if (zahlen) {
     wrap.append(
       titel("Was zählen die Kacheln?"),
       zeile("Kontaktierte Marken: Marken mit mindestens einem Pitch oder " +
@@ -7935,7 +7937,7 @@ function sheetBrandrating(m) {
       }
       if (!online) {
         reiheRein(el("div", "stand",
-          "Fürs Brand-Book erst bei OneDrive anmelden (unten „Mehr“)."));
+          "Fürs Brand-Book erst bei OneDrive anmelden (unten „OneDrive“)."));
         return frag;
       }
       const b = el("button", "chip haupt", "📄 Brand-Book erstellen");
@@ -8139,7 +8141,6 @@ function renderBrandrating() {
 // Klick-Handler (bei "Ins Brand Rating" speichert brandAnlegen beides in
 // einem Lauf). Kandidaten heissen nie `m` (test_invarianten 7a).
 const SCAN_PAUSE = [["1 Monat", 30], ["3 Monate", 91], ["6 Monate", 182]];
-const SCAN_KACHEL = true;    // an seit v210 (KI-Suche), siehe renderUgc
 
 function scanner() {
   if (!datenstand.scanner) datenstand.scanner = { suche: [], niemals: [], kandidaten: [] };
@@ -9738,7 +9739,7 @@ function wochenplanAnders(a, b) {
     JSON.stringify((b && b.wochenplan) || null);
 }
 
-// Reihenfolge der Cockpit-Kacheln (einst.kachelFolge, nur Geraet).
+// Reihenfolge der Knoepfe in der Leiste unten (einst.kachelFolge, nur Geraet).
 // Unbekannte und doppelte IDs raus, fehlende hinten an; kein Array ->
 // Standard. So uebersteht die Einstellung eine neue oder entfernte Kachel.
 function kachelFolge(gespeichert, alle) {
@@ -10575,30 +10576,15 @@ function sheetWpAnlegen(montag) {
 
 // ---------------------------------------------------------------- Ansichten
 
-// Startseite "Heute" (Tobias 23.12., Demo 2): was heute dran ist. Liest nur;
-// die alte Startseite mit allen Karten liegt unter "Mehr".
+// "Heute" (Tobias 23.12., Demo 2): was heute dran ist, steht auf der Startseite
+// unter den Kennzahlen. Liest nur.
 const HEUTE_MAX = 8;
-function renderHeute() {
-  kopfzeile("Heute", false);
-  const c = document.getElementById("inhalt");
-  c.innerHTML = "";
-  startWarnungen(c);
-  // Kennzahlen kompakt (Andrea 23.12.): erste Seite des Dashboards, gleicher Zeitraum.
-  if (snap) {
-    const z = zeitraum();
-    const kopf = el("div", "heute-kopf");
-    const mehr = el("button", "chip", "Alle ›");
-    mehr.setAttribute("aria-label", "Alle Kennzahlen");
-    mehr.onclick = () => { location.hash = "#/ugc"; };
-    kopf.append(el("div", "abschnitt", "Kennzahlen · " + z.label), mehr);
-    const reihe = el("div", "kacheln klein");
-    for (const k of KACHEL_SEITEN[0]) reihe.append(kpiKachel(z.gesamt, k));
-    c.append(kopf, reihe);
-  }
+function heuteAnhaengen(c) {
+  if (!datenstand) return;
   const alle = pitchlisteAktuell().map((p) => ({ ...p, ...ampel(p.datum_naechste_aktion, heuteNull()) }))
     .filter((p) => p.tage !== null).sort((a, b) => a.tage - b.tage || nameVgl(a.name, b.name));
   const faellig = alle.filter((p) => p.tage <= 0);
-  c.append(el("div", "abschnitt", `Pitchen · ${faellig.length} fällig`));
+  c.append(el("div", "abschnitt", `Heute · ${faellig.length} fällig`));
   if (faellig.length) {
     const karten = el("div", "karten");
     for (const p of faellig.slice(0, HEUTE_MAX)) karten.append(heuteKarte(p));
@@ -10617,7 +10603,7 @@ function renderHeute() {
 
   const montag = wpHeuteMontag();
   const wp = wpDaten(datenstand), w = wp.wochen[montag];
-  c.append(el("div", "abschnitt", "Wochenplan"));
+  c.append(el("div", "abschnitt", `Wochenplan · KW ${wpKw(montag).kw}` + (w ? ` · ${wpOffenZahl(w, wp.abschnitte)} offen` : "")));
   if (!w) {
     const z = el("div", "chips");
     const an = el("button", "chip", "＋ Woche anlegen");
@@ -10667,71 +10653,99 @@ function heuteKarte(p) {
   karte.append(z);
   return karte;
 }
-function leisteMarkieren() {
-  const h = location.hash || "#/";
-  const da = [...document.querySelectorAll("#leiste a")];
-  const treffer = da.find((a) => a.getAttribute("href") === h) || da[da.length - 1];
-  for (const a of da) {
-    if (a === treffer) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
+// Leiste unten (Tobias 23.12.): alle Bereiche, seitlich scrollbar. Langes Druecken
+// zieht, die Reihenfolge liegt pro Geraet in einst.kachelFolge.
+const LEISTE = [
+  { id: "start", ziel: "#/", bild: "⌂", text: "Start" },
+  { id: "pitch", ziel: "#/pitchliste", bild: "✉\uFE0E", text: "Pitchen" },
+  { id: "auftrag", ziel: "#/kundenauftraege", bild: "✓", text: "Aufträge" },
+  { id: "plan", ziel: "#/wochenplan", bild: "▦", text: "Plan" },
+  { id: "preise", ziel: "#/preise", bild: "€", text: "Preise" },
+  { id: "rating", ziel: "#/brandrating", bild: "★", text: "Rating" },
+  { id: "scanner", ziel: "#/scanner", bild: "⌕", text: "Scanner" },
+  { id: "rechte", ziel: "#/nutzungsrechte", bild: "§", text: "Rechte" },
+  { id: "pflege", ziel: "#/kundenpflege", bild: "♥\uFE0E", text: "Pflege" },
+  { id: "autorin", ziel: "#/buecher", bild: "✎", text: "Autorin" },
+  { id: "cloud", ziel: "", bild: "☁\uFE0E", text: "OneDrive" },
+];
+let leisteAktiv = "";
+// Was die Kacheln frueher rot gemeldet haben: [Zeichen, Vorlesetext] oder null.
+function leisteHinweis(id) {
+  if (id === "cloud") return odKonto() ? null : ["!", "nicht verbunden"];
+  if (!datenstand) return null;
+  if (id === "pitch") {
+    const n = pitchlisteAktuell().filter((p) => {
+      const t = ampel(p.datum_naechste_aktion, heuteNull()).tage;
+      return t !== null && t <= 0;
+    }).length;
+    return n ? [String(n), n + " fällig"] : null;
+  }
+  const rot = id === "auftrag" ? kartenRot(kundenauftraegeAktuell())
+    : id === "pflege" ? kartenRot(kundenpflegeAktuell())
+    : id === "rechte" && alleNutzungsrechte().some((x) => x.zustand === "laeuft-ab");
+  return rot ? ["!", id === "rechte" ? "läuft bald ab" : "Termin steht an"] : null;
+}
+function leisteZeichnen() {
+  const leiste = document.getElementById("leiste");
+  if (!leiste || leiste.querySelector(".zieht")) return;   // nicht mitten im Ziehen
+  const h = location.hash;
+  const da = LEISTE.find((x) => x.ziel && x.ziel === h) ||
+    LEISTE.find((x) => x.id === (h.startsWith("#/buecher/") ? "autorin" : "start"));
+  const pos = leiste.scrollLeft;
+  const knoepfe = kachelFolge(einst.kachelFolge, LEISTE.map((x) => x.id)).map((id) => {
+    const x = LEISTE.find((y) => y.id === id);
+    const k = el("button");
+    k.dataset.kachel = id;
+    const bild = el("i", null, x.bild);
+    bild.setAttribute("aria-hidden", "true");
+    k.append(bild, el("span", null, x.text));
+    const hinweis = leisteHinweis(id);
+    if (hinweis) {
+      k.append(el("b", null, hinweis[0]));
+      k.setAttribute("aria-label", x.text + ", " + hinweis[1]);
+    }
+    if (x === da) k.setAttribute("aria-current", "page");
+    k.onclick = () => {
+      if (id === "cloud") { oneDriveTippen(); return; }
+      if (id === "plan") { wpAnsicht = null; wpModus = "plan"; }
+      scrollTo(0, 0);
+      if (location.hash === x.ziel) render(); else location.hash = x.ziel;
+    };
+    return k;
+  });
+  leiste.replaceChildren(...knoepfe);
+  leiste.scrollLeft = pos;
+  if (leisteAktiv !== da.id) {
+    leisteAktiv = da.id;
+    const k = knoepfe.find((b) => b.dataset.kachel === da.id);
+    if (k.scrollIntoView) k.scrollIntoView({ inline: "nearest", block: "nearest" });
   }
 }
+function odKonto() {
+  return typeof OD !== "undefined" && OD.bereit() ? OD.konto() : null;
+}
+function oneDriveTippen() {
+  if (typeof OD === "undefined") return;
+  if (odKonto()) { sheetOneDrive(); return; }
+  if (OD.fehler()) banner("OneDrive nicht verbunden: " + OD.fehler());
+  OD.anmelden();
+}
 
-function renderHauptmenu() {
-  kopfzeile("Mehr", false);
+// Startseite ohne Kennzahlen (frisches Geraet): Weg zur Anmeldung, sonst Henne-Ei.
+function renderOhneDaten() {
+  kopfzeile("UGC KPI-Dashboard", false);
   const c = document.getElementById("inhalt");
   c.innerHTML = "";
   startWarnungen(c);
-
-  const ugc = el("div", "karte menue-karte" + (snap ? "" : " leer"));
-  ugc.append(el("div", "titel", "UGC"),
-    el("div", "kontext",
-      snap ? `KPI-Dashboard · ${snap.zeitraeume[0].marken.length} Marken`
-           : (typeof OD !== "undefined" && OD.konto())
-             ? "Angemeldet, aber keine snapshot.json im Datenbank-Ordner"
-             : "Keine Daten — erst bei OneDrive anmelden"));
-  ugc.onclick = () => { location.hash = "#/ugc"; };
-  ugc.dataset.kachel = "ugc";
-
-  const buecher = el("div", "karte menue-karte");
-  buecher.append(el("div", "titel", "Autorin"),
-                 el("div", "kontext", "Buchprojekte · Marketing · Buchblogger"));
-  buecher.onclick = () => { location.hash = "#/buecher"; };
-  buecher.dataset.kachel = "buecher";
-
-  // OneDrive (Phase 3): anmelden bzw. Verbindungs-Beweis anzeigen
-  const odDa = typeof OD !== "undefined";
-  const konto = odDa && OD.bereit() ? OD.konto() : null;
-  const od = el("div", "karte menue-karte" + (konto ? "" : " leer"));
+  const konto = odKonto();
+  const od = el("div", "karte tippbar");
   od.append(el("div", "titel", "OneDrive"),
-    el("div", "kontext",
-      konto ? `Verbunden als ${konto.name || konto.username}`
-        : odDa && OD.fehler() ? "Fehler: " + OD.fehler()
-        : "Nicht verbunden — antippen zum Anmelden"));
-  od.onclick = () => {
-    if (!odDa) return;
-    if (konto) sheetOneDrive(); else OD.anmelden();
-  };
-  od.dataset.kachel = "onedrive";
-
-  // Wochenplan (v228, Punkt 76): unter OneDrive. Liest nur (wpDaten).
-  const heute = wpHeuteMontag();
-  const kw = wpKw(heute);
-  const wpK = datenstand ? wpDaten(datenstand) : null;
-  const woche = wpK ? wpK.wochen[heute] : null;
-  const wpk = el("div", "karte menue-karte" + (datenstand ? "" : " leer"));
-  wpk.append(el("div", "titel", "Wochenplan"),
-    el("div", "kontext", "KW " + kw.kw + " · " + (!datenstand ? "braucht den Datenstand"
-      : woche ? wpOffenZahl(woche, wpK.abschnitte) + " offen" : "noch nicht angelegt")));
-  wpk.onclick = () => { wpAnsicht = null; wpModus = "plan"; location.hash = "#/wochenplan"; };
-  wpk.dataset.kachel = "wochenplan";
-
-  // Reihenfolge: pro Geraet (einst.kachelFolge), langes Druecken zieht.
-  const kacheln = { ugc: ugc, buecher: buecher, onedrive: od, wochenplan: wpk };
-  const liste = el("div", "karten");
-  for (const id of kachelFolge(einst.kachelFolge, KACHEL_IDS)) liste.append(kacheln[id]);
-  c.append(liste);
-  kachelnZiehbar(liste);
+    el("div", "kontext", konto ? "Angemeldet, aber keine snapshot.json im Datenbank-Ordner"
+      : OD.fehler() ? "Fehler: " + OD.fehler()
+      : "Keine Daten — antippen zum Anmelden"));
+  od.onclick = oneDriveTippen;
+  c.append(od);
+  heuteAnhaengen(c);
 }
 
 function startWarnungen(c) {
@@ -10755,12 +10769,8 @@ function startWarnungen(c) {
   if (ohneStatus) c.append(ohneStatus);
 }
 
-// Die vier Cockpit-Kacheln in Standard-Reihenfolge (Tobias 17.11.: der
-// Wochenplan steht unter OneDrive). Nur diese vier sind ziehbar.
-const KACHEL_IDS = ["ugc", "buecher", "onedrive", "wochenplan"];
-
 // Klicksperre nach dem Ziehen - am MODUL, nicht am DOM (Codex R1, Fund 9):
-// zeichnet ein Abgleich das Hauptmenue mitten in der Geste neu, haengt der
+// zeichnet ein Abgleich die Leiste mitten in der Geste neu, haengt der
 // Klick an einer neuen Kachel, und ohne Sperre startete z. B. der
 // OneDrive-Klick ungewollt die Anmeldung. Die Wache sitzt einmal am
 // document, in der Capture-Phase - vor jedem onclick einer Kachel.
@@ -10793,6 +10803,7 @@ function kachelnZiehbar(liste) {
     const geste = g;
     g = null;
     clearTimeout(geste.timer);
+    clearInterval(geste.rand);
     document.removeEventListener("pointermove", bewegt, true);
     document.removeEventListener("pointerup", hoch, true);
     document.removeEventListener("pointercancel", abbruch, true);
@@ -10818,8 +10829,11 @@ function kachelnZiehbar(liste) {
       if (Math.abs(e.clientX - g.x) > WEG || Math.abs(e.clientY - g.y) > WEG) ende(false);
       return;
     }
-    const unter = document.elementFromPoint(e.clientX, e.clientY);
-    const ziel = unter && unter.closest ? unter.closest(".menue-karte") : null;
+    g.px = e.clientX;
+    // Hoehe der Leiste statt des Fingers: der rutscht beim Ziehen leicht nach oben weg
+    const r = liste.getBoundingClientRect();
+    const unter = document.elementFromPoint(e.clientX, r.top + 20);
+    const ziel = unter && unter.closest ? unter.closest("[data-kachel]") : null;
     if (!ziel || ziel === g.karte || ziel.parentNode !== liste) return;
     const kinder = Array.prototype.slice.call(liste.children);
     if (kinder.indexOf(ziel) < kinder.indexOf(g.karte)) liste.insertBefore(g.karte, ziel);
@@ -10830,7 +10844,7 @@ function kachelnZiehbar(liste) {
   liste.addEventListener("pointerdown", (e) => {
     if (g) { ende(false); return; }              // zweiter Finger: abbrechen
     if (e.button !== undefined && e.button !== 0) return;
-    const karte = e.target && e.target.closest ? e.target.closest(".menue-karte") : null;
+    const karte = e.target && e.target.closest ? e.target.closest("[data-kachel]") : null;
     if (!karte || karte.parentNode !== liste) return;
     g = { karte: karte, x: e.clientX, y: e.clientY, zieht: false,
           vorher: Array.prototype.slice.call(liste.children) };
@@ -10838,6 +10852,16 @@ function kachelnZiehbar(liste) {
       if (!g || !liste.isConnected || !g.karte.isConnected) { ende(false); return; }
       g.zieht = true;
       kachelKlickSperre = true;
+      g.px = g.x;
+      // Am Rand scrollt die Leiste mit, sonst kaeme man nur bis zum letzten sichtbaren Knopf
+      g.rand = setInterval(() => {
+        if (!g || liste.scrollWidth <= liste.clientWidth) return;
+        const r = liste.getBoundingClientRect();
+        const weg = g.px < r.left + 40 ? -6 : g.px > r.right - 40 ? 6 : 0;
+        if (!weg) return;
+        liste.scrollLeft += weg;
+        bewegt({ clientX: g.px });
+      }, 16);
       const diese = g;
       setTimeout(() => { if (g === diese) ende(false); else if (!g) kachelKlickSperre = false; }, 15000);
       g.karte.classList.add("zieht");
@@ -10976,28 +11000,13 @@ function kartenRot(liste) {
 }
 
 function renderUgc() {
-  kopfzeile("UGC KPI-Dashboard", true);
+  kopfzeile("UGC KPI-Dashboard", false);
   const c = document.getElementById("inhalt");
   c.innerHTML = "";
   const z = zeitraum();
   const alleMarken = snap.zeitraeume[0].marken.length;
 
-  const warnung = pfadWarnung();
-  if (warnung) c.append(warnung);
-  const altx = altXWarnung();   // v234 (N1): oben in der Achtung-Liste
-  if (altx) c.append(altx);
-  const wolke = wolkenWarnung();
-  if (wolke) c.append(wolke);
-  const wahl = standWahlWarnung();
-  if (wahl) c.append(wahl);
-  const ordner = ordnerWarnung();   // v181, Backlog 42
-  if (ordner) c.append(ordner);
-  const bef = bestandWarnung();
-  if (bef) c.append(bef);
-  const auftr = auftragWarnung();   // v188
-  if (auftr) c.append(auftr);
-  const ohneStatus = statusWarnung();   // v233
-  if (ohneStatus) c.append(ohneStatus);
+  startWarnungen(c);
   if (snap.zeitraeume.length > 1) c.append(chipZeile());
   // Pflicht-Hinweis (Briefing Abschnitt 5): Gefiltertes wird gezaehlt,
   // sonst haelt man die Ansicht fuer vollstaendig.
@@ -11007,127 +11016,8 @@ function renderUgc() {
   c.append(el("div", "stand",
     `${z.label}: ${z.start} – ${z.ende} · ${snap.quelldateien} Dateien · Stand ${snap.erzeugt.replace("T", " ")}${hinweis}`));
   c.append(kpiKacheln(z.gesamt));
-
-  // Zugang zum Scanner (v209): Firmen finden, bevor sie Marken sind. Steht
-  // VOR dem Brand Rating, wie im Ablauf. IMMER sichtbar - sonst kaeme Andrea
-  // beim ersten Mal gar nicht hinein. Badge = offene Kandidaten.
-  // SCAN_KACHEL: bis zur KI-Suche (Stufe 2) aus - die Google-Links fanden
-  // im Test nicht, was Andrea braucht (Tobias 25.10., Weg A).
-  if (SCAN_KACHEL && datenstand) {
-    const offen = scanListe("offen").length;
-    const zugang = el("div", "karte block zugang");
-    const kopf = el("div", "kopf");
-    kopf.append(el("span", "pill", "Suche"), el("span", "badge", String(offen)));
-    zugang.append(kopf, el("div", "titel", "Scanner"),
-      el("div", "kontext", offen ? `${offen} Firmen offen` : "Neue Firmen zum Pitchen finden"));
-    zugang.onclick = () => { location.hash = "#/scanner"; };
-    c.append(zugang);
-  }
-
-  // Zugang zum Brand Rating (v32): Andreas Vorrat an bewerteten Marken.
-  // Badge = Marken ohne Brand-Book (das ist dort die offene Arbeit).
-  // Steht VOR der Pitchliste (Tobias 31.08.) - so wie im Ablauf:
-  // erst Brand Rating, dann Pitchliste.
-  const brMarken = datenstand
-    ? (datenstand.marken || []).filter((m) => m.brandrating) : [];
-  if (brMarken.length) {
-    const ohneBook = brMarken.filter((m) => !m.brandrating.brandbook).length;
-    const zugang = el("div", "karte block zugang");
-    const kopf = el("div", "kopf");
-    kopf.append(el("span", "pill", "Bewertung"),
-                el("span", "badge", String(ohneBook)));
-    zugang.append(kopf, el("div", "titel", "Brand Rating"),
-      el("div", "kontext",
-        `${brMarken.length} Marken · ${ohneBook} ohne Brand-Book`));
-    zugang.onclick = () => { location.hash = "#/brandrating"; };
-    c.append(zugang);
-  }
-
-  // Zugang zur Pitchliste, Faellig-Zaehler aus derselben ampel()-Bedingung
-  // wie die Listen-Ansicht (Briefing 4.9: ein Zaehler, eine Bedingung)
-  const aktuell = pitchlisteAktuell(); // gleiche Liste wie die Ansicht (ohne D-Brands)
-  if (aktuell.length) {
-    const heute = heuteNull();
-    const faellig = aktuell.filter(
-      (p) => ampel(p.datum_naechste_aktion, heute).klasse === "rot").length;
-    // Rote Kante, sobald eine Karte der Liste rot ist (v202, Tobias 04.10.:
-    // wie bei den Nutzungsrechten). Gleiche Regel wie die Karten selbst.
-    const zugang = el("div", "karte block zugang" + (faellig ? " ampel-rot" : ""));
-    const kopf = el("div", "kopf");
-    kopf.append(el("span", "pill", "Wiedervorlage"),
-                el("span", "badge" + (faellig ? " voll" : ""), String(faellig)));
-    zugang.append(kopf, el("div", "titel", "Pitchliste — Nächste Aktionen"),
-      el("div", "kontext",
-        `${aktuell.length} Marken · ${faellig} fällig/überfällig`));
-    zugang.onclick = () => { location.hash = "#/pitchliste"; };
-    c.append(zugang);
-  }
-
-  // Preiskalkulation (Andrea 23.12.): zwischen Pitchliste und Kundenauftraegen
-  const preisK = el("div", "karte block zugang");
-  const preisKopf = el("div", "kopf");
-  preisKopf.append(el("span", "pill", "Angebot"));
-  preisK.append(preisKopf, el("div", "titel", "Preiskalkulation"),
-    el("div", "kontext", preiseEcht() ? "Preis berechnen, Angebot als PDF"
-      : "Platzhalter-Preise, bitte anpassen"));
-  preisK.onclick = () => { location.hash = "#/preise"; };
-  c.append(preisK);
-
-  // Kundenauftraege (v132): aus dem Platzhalter von v86 ist ein echter
-  // Zugang geworden. Die Datenquelle ist NICHT das alte Excel-Blatt
-  // (Liste2346), sondern m.kundenauftrag im Datenstand - gesetzt beim
-  // Verschieben aus der Pitchliste.
-  //
-  // Kennenlerngespraeche und Kooperationen bleiben vorerst leer (keine
-  // Quelle, keine 0 - eine 0 waere eine Behauptung). Abschlussquote und
-  // Oe Auftragswert kommen seit C7 (v213) aus dem Umsatz der Auftraege.
-  const kListe = kundenauftraegeAktuell();
-  const kunden = el("div", "karte block zugang" + (kartenRot(kListe) ? " ampel-rot" : ""));
-  const kAnzahl = kListe.length;
-  const kArchiv = archivAktuell().length;   // v197: je Auftrag, 0 bei "Archiv aus"
-  const kKopf = el("div", "kopf");
-  kKopf.append(el("span", "pill", "Aufträge"),
-               el("span", "badge" + (kAnzahl ? " voll" : ""), String(kAnzahl)));
-  kunden.append(kKopf, el("div", "titel", "Kundenaufträge"),
-    el("div", "kontext", kAnzahl || kArchiv
-      ? `${kAnzahl} aktiv` + (kArchiv ? ` · ${kArchiv} Archiv` : "")
-      : "Noch keine"));
-  kunden.onclick = () => { location.hash = "#/kundenauftraege"; };
-  c.append(kunden);
-
-  // Nutzungsrechte (v200; v125-v199 Platzhalter): steht bewusst UNTER den
-  // Kundenauftraegen - die Rechte entstehen im Auftrag. Zahl = nicht
-  // abgelaufene Rechte. Laeuft eins bald ab, wird die Kachel rot
-  // (Ampel-Streifen wie in der Pitchliste) - keine Popups (Entscheidung F).
-  const nrAlle = alleNutzungsrechte();
-  const nrOffen = nrAlle.filter((x) => x.zustand !== "abgelaufen").length;
-  const nrBald = nrAlle.filter((x) => x.zustand === "laeuft-ab").length;
-  const rechte = el("div", "karte block zugang" + (nrBald ? " ampel-rot" : ""));
-  const rKopf = el("div", "kopf");
-  rKopf.append(el("span", "pill", "Rechte"),
-               el("span", "badge" + (nrOffen ? " voll" : ""), String(nrOffen)));
-  rechte.append(rKopf, el("div", "titel", "Nutzungsrechte"),
-    el("div", "kontext", nrAlle.length
-      ? `${nrOffen} aktiv` + (nrBald ? ` · ${nrBald} läuft${nrBald === 1 ? "" : "en"} bald ab` : "") +
-        (nrAlle.length > nrOffen ? ` · ${nrAlle.length - nrOffen} abgelaufen` : "")
-      : "Noch keine"));
-  rechte.onclick = () => { location.hash = "#/nutzungsrechte"; };
-  c.append(rechte);
-
-  // Kundenpflege (v194, R3; bis v193 Platzhalter, bis v189 "Dauerkunden"):
-  // dritter Ausgang eines Kundenauftrags - dauerhafte Geschaeftsbeziehung.
-  const pListe = kundenpflegeAktuell();
-  const pAnzahl = pListe.length;
-  const bestand = el("div", "karte block zugang" + (kartenRot(pListe) ? " ampel-rot" : ""));
-  const bKopf = el("div", "kopf");
-  bKopf.append(el("span", "pill", "Pflege"),
-               el("span", "badge" + (pAnzahl ? " voll" : ""), String(pAnzahl)));
-  bestand.append(bKopf, el("div", "titel", "Kundenpflege"),
-    el("div", "kontext", pAnzahl
-      ? `${pAnzahl} Kunde${pAnzahl === 1 ? "" : "n"} in der Pflege`
-      : "Noch keine"));
-  bestand.onclick = () => { location.hash = "#/kundenpflege"; };
-  c.append(bestand);
+  heuteAnhaengen(c);
+  c.append(el("div", "abschnitt", "Marken"));
 
   if (!z.marken.length) {
     // C7 (Codex R1 #2): "Pitch-" - ein Monat nur mit Abschluss ist nicht leer.
@@ -12319,20 +12209,13 @@ function renderFehler() {
 
 // ------------------------------------------------------------------ Router
 
-// Die Unterseiten des UGC-Bereichs. Wer hier eine neue Ansicht anhaengt,
-// muss sie eintragen - sonst springt der Zurueck-Pfeil eine Ebene zu weit.
-// Genau so ist der Fehler vom 18.09. entstanden. test_invarianten vergleicht
-// diese Liste mit den Routen in render(); eine vergessene Ansicht macht den
-// Test rot, statt sich erst beim Tippen zu zeigen.
-const UGC_UNTER = ["#/pitchliste", "#/brandrating", "#/kundenauftraege", "#/kundenpflege",
-                   "#/nutzungsrechte", "#/scanner", "#/preise"];
-
 function render() {
   sheetEntfernen(); // beim Ansichtswechsel darf kein Sheet haengenbleiben
   // Kennzahlen frisch aus dem Datenstand (v87). Hier statt an den
   // Datenquellen, weil render() nach JEDER Änderung läuft - auch nach
   // "✓ erledigt" (listeVeraltet) und nach dem OneDrive-Abgleich.
   kpiNachrechnen();
+  leisteZeichnen();
   // v228: der Wochenplan braucht nur den Datenstand, nicht den Snapshot -
   // deshalb VOR der !snap-Sperre (sonst Fehlerbild auf frischem Geraet).
   if (location.hash === "#/wochenplan") { renderWochenplan(); return; }
@@ -12341,17 +12224,14 @@ function render() {
     renderAutorin(location.hash.slice(10)); return;
   }
   if (!snap) {
-    // Ohne Daten muss das Hauptmenue erreichbar bleiben, sonst kommt man
+    // Ohne Daten muss die Startseite erreichbar bleiben, sonst kommt man
     // nie an die OneDrive-Anmeldung (Henne-Ei auf frischem Geraet).
-    if (location.hash && location.hash !== "#/" && location.hash !== "#/mehr") { renderFehler(); return; }
-    if (datenstand && location.hash !== "#/mehr") renderHeute(); else renderHauptmenu();
-    return;
+    if (location.hash && location.hash !== "#/") { renderFehler(); return; }
+    renderOhneDaten(); return;
   }
   const h = location.hash;
   if (h.startsWith("#/ugc/")) {
     renderGruppe(decodeURIComponent(h.slice("#/ugc/".length)));
-  } else if (h === "#/ugc") {
-    renderUgc();
   } else if (h === "#/pitchliste") {
     renderPitchliste();
   } else if (h === "#/kundenauftraege") {
@@ -12366,10 +12246,8 @@ function render() {
     renderScanner();
   } else if (h === "#/preise") {
     renderPreise();
-  } else if (location.hash === "#/mehr" || !datenstand) {
-    renderHauptmenu();
   } else {
-    renderHeute();
+    renderUgc();
   }
 }
 
@@ -20018,7 +19896,7 @@ async function laden() {
         + ". Die App zeigt den zuletzt auf diesem Gerät gespeicherten Stand.";
     }
     // r === null: nicht angemeldet oder offline. Das ist kein Fehlpfad -
-    // dafuer gibt es die OneDrive-Karte im Hauptmenue.
+    // dafuer gibt es die OneDrive-Knopf in der Leiste unten.
   }
   // Dritte Quelle: letzter aufs Geraet gesicherter Snapshot (IndexedDB).
   // Ohne die zeigte die App im Flugmodus "Keine Daten" (Tobias 30.08.) -
@@ -20067,29 +19945,11 @@ document.getElementById("hilfe").onclick = sheetHilfe;
 
 document.getElementById("zurueck").onclick = () => {
   // Eine Ebene hoch, nicht Browser-History: vorhersagbar bei Direktaufruf.
-  //
-  // Die Liste stand bis v137 hier als Bedingung ausgeschrieben - und
-  // #/kundenauftraege fehlte darin. Der Pfeil sprang aus den
-  // Kundenauftraegen ins Cockpit statt ins Dashboard (Tobias, 18.09.), eine
-  // Ebene zu weit. Nicht die Zeile war der Fehler, sondern die Bauart: eine
-  // Whitelist, an die man beim naechsten Bildschirm wieder denken muss.
-  // Jetzt steht sie oben bei den Routen und test_invarianten haelt sie mit
-  // render() im Gleichschritt.
-  const h = location.hash;
-  location.hash =
-    h.startsWith("#/buecher/") ? "#/buecher" :
-    h.startsWith("#/ugc/") || UGC_UNTER.indexOf(h) >= 0 ? "#/ugc" :
-    h === "#/ugc" || h === "#/buecher" ? "#/mehr" : "#/";
+  // Alle Bereiche haengen seit der Leiste (23.12.) direkt unter der Startseite.
+  location.hash = location.hash.startsWith("#/buecher/") ? "#/buecher" : "#/";
 };
 window.addEventListener("hashchange", render);
-window.addEventListener("hashchange", leisteMarkieren);
-leisteMarkieren();
-document.getElementById("leiste").onclick = (e) => {
-  const a = e.target.closest("a");
-  if (!a) return;
-  if (a.getAttribute("href") === "#/wochenplan") { wpAnsicht = null; wpModus = "plan"; }
-  scrollTo(0, 0);
-};
+kachelnZiehbar(document.getElementById("leiste"));
 // Nach dem (asynchronen) MSAL-Start einmal neu laden + rendern: die
 // OneDrive-Karte zeigt dann den Login-Zustand, und laden() kann jetzt
 // auch die OneDrive-Kopie des Snapshots beruecksichtigen
