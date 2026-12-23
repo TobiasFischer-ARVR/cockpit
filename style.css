@@ -983,24 +983,31 @@ span.wp-ab-name { padding: 8px 4px; font-weight: 600; }
 .preis-gruppe { border: 1px solid var(--rand); border-left: 4px solid var(--akzent, #4f7fe0); border-radius: 14px;
   padding: 12px 14px; margin-bottom: 18px; }
 .preis-gruppe > .abschnitt { margin-top: 0; }
-/* Leiste unten (23.12.): seitlich scrollbar. Breite so, dass am Handy der
-   letzte Knopf angeschnitten ist, daran sieht man, dass es weitergeht. */
+/* Leiste unten (23.12.): fuenf Plaetze, belegt in den Einstellungen */
 body { --leiste: calc(58px + env(safe-area-inset-bottom, 0px)); padding-bottom: var(--leiste); }
 #leiste { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: var(--leiste); display: flex;
-  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
   padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--panel); border-top: 1px solid var(--rand); }
-#leiste button { flex: 0 0 82px; position: relative; display: flex; flex-direction: column; align-items: center;
+#leiste button { flex: 1 1 0; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 2px; padding: 0; border: 0; background: none; color: var(--text-leise);
-  font: inherit; font-size: 12px; cursor: pointer;
-  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-#leiste button:first-child { margin-left: auto; }
-#leiste button:last-child { margin-right: auto; }
+  font: inherit; font-size: 12px; cursor: pointer; }
+#leiste .frei { opacity: .7; }
 #leiste button:focus-visible { outline: 2px solid var(--link); outline-offset: -3px; }
 #leiste i { font-style: normal; font-size: 19px; line-height: 1; }
 #leiste b { position: absolute; top: 5px; left: 50%; margin-left: 9px; min-width: 17px; padding: 0 4px;
   border-radius: 9px; background: var(--coral-dunkel); color: #fff; font-size: 11px; line-height: 17px; text-align: center; }
 #leiste [aria-current] { color: var(--link); font-weight: 600; box-shadow: inset 0 2px var(--link); }
-#leiste .zieht { background: var(--panel-hoch); color: var(--text); box-shadow: inset 0 0 0 2px var(--link); }
+/* Einstellungen, Reiter Menue. touch-action: none, sonst scrollt das Blatt statt zu ziehen */
+.menue-slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 4px 0 18px; }
+.menue-platz { min-width: 0; height: 64px; display: grid; place-items: center; border: 2px dashed var(--rand); border-radius: var(--radius-s); }
+.menue-platz.ziel { border-color: var(--link); background: var(--panel-hoch); }
+.menue-liste { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 4px 0 14px; }
+.menue-wahl button { width: 100%; min-width: 0; height: 60px; padding: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 3px; border: 1px solid var(--rand); border-radius: var(--radius-s); background: var(--panel-hoch);
+  color: var(--text); font: inherit; font-size: 12px; cursor: grab; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.menue-wahl i { font-style: normal; font-size: 19px; line-height: 1; }
+.menue-wahl .belegt { opacity: .4; }
+.menue-wahl .zieht { position: relative; z-index: 3; opacity: .9; border-color: var(--link); box-shadow: 0 8px 20px rgba(0,0,0,.5); }
 .preis-fest { position: sticky; bottom: var(--leiste); z-index: 4; display: flex; align-items: center; gap: 12px;
   margin: 0 -16px 14px; padding: 10px 16px; background: var(--panel-hoch); border-top: 1px solid var(--rand); }
 .preis-fest > div { flex: 1; }

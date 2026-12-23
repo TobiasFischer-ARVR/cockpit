@@ -1012,6 +1012,7 @@ const REITER = {
   "Sonstiges": "Sonstiges",
   // Einstellungs-Sheet (v61)
   "Darstellung": "Darstellung",
+  "Menüleiste": "Menü",
   "Kategorien": "Kategorien",
   "Umsatzsteuer": "Steuer",       // C7/v213, gilt fuer alle Geraete (v214 umbenannt)
   "Datenstand-Sicherung": "Sicherung",
@@ -1485,6 +1486,7 @@ function sheetEinstellungen(reiter) {
       "in den Kundenaufträgen, keine Archiv-Zahl auf dem Dashboard. Gelöscht " +
       "wird nichts, mit „an“ ist alles wieder da."),
     erklaerung("Darstellung", "Gilt nur für dieses Gerät.")));
+  wrap.append(menueEinstellung());
   // Umsatzsteuer (C7, Tobias 31.10.): die erste Einstellung, die im
   // DATENSTAND steht statt im Geraet - alle Geraete rechnen dasselbe netto.
   // Nur mit Datenstand; ohne ihn gaebe es nichts, wohin sie schreiben koennte.
@@ -9752,17 +9754,18 @@ function wochenplanAnders(a, b) {
     JSON.stringify((b && b.wochenplan) || null);
 }
 
-// Reihenfolge der Knoepfe in der Leiste unten (einst.kachelFolge, nur Geraet).
-// Unbekannte und doppelte IDs raus, fehlende hinten an; kein Array ->
-// Standard. So uebersteht die Einstellung eine neue oder entfernte Kachel.
-function kachelFolge(gespeichert, alle) {
-  if (!Array.isArray(gespeichert)) return alle.slice();
-  const aus = [];
-  for (const id of gespeichert) {
-    if (alle.indexOf(id) >= 0 && aus.indexOf(id) < 0) aus.push(id);
-  }
-  for (const id of alle) if (aus.indexOf(id) < 0) aus.push(id);
-  return aus;
+// Die fuenf Plaetze der Leiste (einst.leiste, nur Geraet): Unbekanntes und Doppeltes
+// wird zum freien Platz. So uebersteht die Wahl einen neuen oder entfernten Bereich.
+function leisteSlots(gespeichert, ids) {
+  const l = Array.isArray(gespeichert) ? gespeichert : [];
+  return [0, 1, 2, 3, 4].map((i) => ids.includes(l[i]) && l.indexOf(l[i]) === i ? l[i] : null);
+}
+// Bereich auf einen Platz legen; ist er belegt, tauschen beide. ziel -1 = herausnehmen.
+function leisteLegen(slots, id, ziel) {
+  const neu = slots.slice(), von = neu.indexOf(id);
+  if (von >= 0) neu[von] = ziel < 0 ? null : neu[ziel];
+  if (ziel >= 0) neu[ziel] = id;
+  return neu;
 }
 
 // ------------------------------------------------ Wochenplan: Oberflaeche
@@ -10666,8 +10669,8 @@ function heuteKarte(p) {
   karte.append(z);
   return karte;
 }
-// Leiste unten (Tobias 23.12.): alle Bereiche, seitlich scrollbar. Langes Druecken
-// zieht, die Reihenfolge liegt pro Geraet in einst.kachelFolge.
+// Leiste unten: fuenf Plaetze, die Andrea in den Einstellungen selbst belegt
+// (einst.leiste, nur Geraet). LEISTE sind alle waehlbaren Bereiche.
 const LEISTE = [
   { id: "start", ziel: "#/", bild: "⌂", text: "Start" },
   { id: "pitch", ziel: "#/pitchliste", bild: "✉\uFE0E", text: "Pitchen" },
@@ -10681,7 +10684,6 @@ const LEISTE = [
   { id: "autorin", ziel: "#/buecher", bild: "✎", text: "Autorin" },
   { id: "cloud", ziel: "", bild: "☁\uFE0E", text: "OneDrive" },
 ];
-let leisteAktiv = "";
 // Was die Kacheln frueher rot gemeldet haben: [Zeichen, Vorlesetext] oder null.
 function leisteHinweis(id) {
   if (id === "cloud") return odKonto() ? null : ["!", "nicht verbunden"];
@@ -10700,39 +10702,37 @@ function leisteHinweis(id) {
 }
 function leisteZeichnen() {
   const leiste = document.getElementById("leiste");
-  if (!leiste || leiste.querySelector(".zieht")) return;   // nicht mitten im Ziehen
+  if (!leiste) return;
   const h = location.hash;
   const da = LEISTE.find((x) => x.ziel && x.ziel === h) ||
     LEISTE.find((x) => x.id === (h.startsWith("#/buecher/") ? "autorin" : "start"));
-  const pos = leiste.scrollLeft;
-  const knoepfe = kachelFolge(einst.kachelFolge, LEISTE.map((x) => x.id)).map((id) => {
+  leiste.replaceChildren(...leisteSlots(einst.leiste, LEISTE.map((x) => x.id)).map((id) => {
     const x = LEISTE.find((y) => y.id === id);
-    const k = el("button");
-    k.dataset.kachel = id;
-    const bild = el("i", null, x.bild);
+    const k = el("button", x ? "" : "frei");
+    const bild = el("i", null, x ? x.bild : "＋");
     bild.setAttribute("aria-hidden", "true");
-    k.append(bild, el("span", null, x.text));
+    k.append(bild, el("span", null, x ? x.text : "Menü"));
+    if (!x) {
+      k.setAttribute("aria-label", "Freier Platz, Menü auswählen");
+      k.onclick = () => sheetEinstellungen("Menü");
+      return k;
+    }
+    k.dataset.kachel = id;
     const hinweis = leisteHinweis(id);
     if (hinweis) {
       k.append(el("b", null, hinweis[0]));
       k.setAttribute("aria-label", x.text + ", " + hinweis[1]);
     }
     if (x === da) k.setAttribute("aria-current", "page");
-    k.onclick = () => {
-      if (id === "cloud") { oneDriveTippen(); return; }
-      if (id === "plan") { wpAnsicht = null; wpModus = "plan"; }
-      scrollTo(0, 0);
-      if (location.hash === x.ziel) render(); else location.hash = x.ziel;
-    };
+    k.onclick = () => leisteTippen(x);
     return k;
-  });
-  leiste.replaceChildren(...knoepfe);
-  leiste.scrollLeft = pos;
-  if (leisteAktiv !== da.id) {
-    leisteAktiv = da.id;
-    const k = knoepfe.find((b) => b.dataset.kachel === da.id);
-    if (k.scrollIntoView) k.scrollIntoView({ inline: "nearest", block: "nearest" });
-  }
+  }));
+}
+function leisteTippen(x) {
+  if (x.id === "cloud") { oneDriveTippen(); return; }
+  if (x.id === "plan") { wpAnsicht = null; wpModus = "plan"; }
+  scrollTo(0, 0);
+  if (location.hash === x.ziel) render(); else location.hash = x.ziel;
 }
 function odKonto() {
   return typeof OD !== "undefined" && OD.bereit() ? OD.konto() : null;
@@ -10750,15 +10750,8 @@ function renderOhneDaten() {
   const c = document.getElementById("inhalt");
   c.innerHTML = "";
   startWarnungen(c);
-  const konto = odKonto();
-  const od = el("div", "karte tippbar");
-  od.append(el("div", "titel", "OneDrive"),
-    el("div", "kontext", konto ? "Angemeldet, aber keine snapshot.json im Datenbank-Ordner"
-      : OD.fehler() ? "Fehler: " + OD.fehler()
-      : "Keine Daten — antippen zum Anmelden"));
-  od.onclick = oneDriveTippen;
-  c.append(od);
   heuteAnhaengen(c);
+  weitereKacheln(c);
 }
 
 function startWarnungen(c) {
@@ -10782,113 +10775,233 @@ function startWarnungen(c) {
   if (ohneStatus) c.append(ohneStatus);
 }
 
-// Klicksperre nach dem Ziehen - am MODUL, nicht am DOM (Codex R1, Fund 9):
-// zeichnet ein Abgleich die Leiste mitten in der Geste neu, haengt der
-// Klick an einer neuen Kachel, und ohne Sperre startete z. B. der
-// OneDrive-Klick ungewollt die Anmeldung. Die Wache sitzt einmal am
-// document, in der Capture-Phase - vor jedem onclick einer Kachel.
-let kachelKlickSperre = false;
-let kachelKlickWache = false;
-
-// Langes Druecken (450 ms) hebt eine Kachel an, dann ziehen; loslassen
-// speichert die Reihenfolge. Bewegt sich der Finger vorher > 10 px, ist es
-// Scrollen; loslassen vorher ist ein normaler Tipp. pointercancel bricht
-// IMMER ganz ab - auch im Ziehmodus: alte Reihenfolge, nichts gespeichert.
-// Plan B, falls Android die Geste trotzdem abbricht: Sheet mit ▲▼.
-function kachelnZiehbar(liste) {
-  const LANG = 450, WEG = 10;
-  if (!kachelKlickWache && typeof document !== "undefined") {
-    kachelKlickWache = true;
-    document.addEventListener("click", (e) => {
-      if (!kachelKlickSperre) return;
-      e.stopPropagation();
-      e.preventDefault();
-    }, true);
-    // Notbremse (Code-Pruefung 18.11.): kommt im Ziehmodus weder pointerup
-    // noch pointercancel (App in den Hintergrund, Systemgeste), darf die
-    // Sperre nicht die ganze App lahmlegen.
-    document.addEventListener("visibilitychange", () => { kachelKlickSperre = false; });
+// Die Kacheln wie im Original (Wunsch Andrea 23.12.), jetzt unter dem Wochenplan.
+function kachelnAnhaengen(c) {
+  // Zugang zum Scanner (v209): Firmen finden, bevor sie Marken sind. Steht
+  // VOR dem Brand Rating, wie im Ablauf. IMMER sichtbar - sonst kaeme Andrea
+  // beim ersten Mal gar nicht hinein. Badge = offene Kandidaten.
+  if (datenstand) {
+    const offen = scanListe("offen").length;
+    const zugang = el("div", "karte block zugang");
+    const kopf = el("div", "kopf");
+    kopf.append(el("span", "pill", "Suche"), el("span", "badge", String(offen)));
+    zugang.append(kopf, el("div", "titel", "Scanner"),
+      el("div", "kontext", offen ? `${offen} Firmen offen` : "Neue Firmen zum Pitchen finden"));
+    zugang.onclick = () => { location.hash = "#/scanner"; };
+    c.append(zugang);
   }
-  let g = null;   // laufende Geste: { karte, x, y, timer, zieht, vorher }
-  const sperreLoesen = () => { setTimeout(() => { kachelKlickSperre = false; }, 400); };
-  const ende = (speichern) => {
-    if (!g) return;
-    const geste = g;
-    g = null;
-    clearTimeout(geste.timer);
-    clearInterval(geste.rand);
-    document.removeEventListener("pointermove", bewegt, true);
-    document.removeEventListener("pointerup", hoch, true);
-    document.removeEventListener("pointercancel", abbruch, true);
-    geste.karte.classList.remove("zieht");
-    if (!geste.zieht) return;
-    if (liste.isConnected) {
-      if (speichern) {
-        const folge = Array.prototype.map.call(liste.children, (k) => k.dataset.kachel)
-          .filter(Boolean);
-        if (!einstSpeichern({ kachelFolge: folge })) {
-          banner("Reihenfolge konnte auf diesem Gerät nicht gespeichert werden.");
-        }
-      } else {
-        for (const k of geste.vorher) liste.append(k);   // alte Reihenfolge zurueck
-      }
-    }
-    sperreLoesen();   // erst NACH dem Klick, der auf pointerup folgt
+
+  // Zugang zum Brand Rating (v32): Andreas Vorrat an bewerteten Marken.
+  // Badge = Marken ohne Brand-Book (das ist dort die offene Arbeit).
+  // Steht VOR der Pitchliste (Tobias 31.08.) - so wie im Ablauf:
+  // erst Brand Rating, dann Pitchliste.
+  const brMarken = datenstand
+    ? (datenstand.marken || []).filter((m) => m.brandrating) : [];
+  if (brMarken.length) {
+    const ohneBook = brMarken.filter((m) => !m.brandrating.brandbook).length;
+    const zugang = el("div", "karte block zugang");
+    const kopf = el("div", "kopf");
+    kopf.append(el("span", "pill", "Bewertung"),
+                el("span", "badge", String(ohneBook)));
+    zugang.append(kopf, el("div", "titel", "Brand Rating"),
+      el("div", "kontext",
+        `${brMarken.length} Marken · ${ohneBook} ohne Brand-Book`));
+    zugang.onclick = () => { location.hash = "#/brandrating"; };
+    c.append(zugang);
+  }
+
+  // Zugang zur Pitchliste, Faellig-Zaehler aus derselben ampel()-Bedingung
+  // wie die Listen-Ansicht (Briefing 4.9: ein Zaehler, eine Bedingung)
+  const aktuell = pitchlisteAktuell(); // gleiche Liste wie die Ansicht (ohne D-Brands)
+  if (aktuell.length) {
+    const heute = heuteNull();
+    const faellig = aktuell.filter(
+      (p) => ampel(p.datum_naechste_aktion, heute).klasse === "rot").length;
+    // Rote Kante, sobald eine Karte der Liste rot ist (v202, Tobias 04.10.:
+    // wie bei den Nutzungsrechten). Gleiche Regel wie die Karten selbst.
+    const zugang = el("div", "karte block zugang" + (faellig ? " ampel-rot" : ""));
+    const kopf = el("div", "kopf");
+    kopf.append(el("span", "pill", "Wiedervorlage"),
+                el("span", "badge" + (faellig ? " voll" : ""), String(faellig)));
+    zugang.append(kopf, el("div", "titel", "Pitchliste — Nächste Aktionen"),
+      el("div", "kontext",
+        `${aktuell.length} Marken · ${faellig} fällig/überfällig`));
+    zugang.onclick = () => { location.hash = "#/pitchliste"; };
+    c.append(zugang);
+  }
+
+  // Preiskalkulation (Andrea 23.12.): zwischen Pitchliste und Kundenauftraegen
+  const preisK = el("div", "karte block zugang");
+  const preisKopf = el("div", "kopf");
+  preisKopf.append(el("span", "pill", "Angebot"));
+  preisK.append(preisKopf, el("div", "titel", "Preiskalkulation"),
+    el("div", "kontext", preiseEcht() ? "Preis berechnen, Angebot als PDF"
+      : "Platzhalter-Preise, bitte anpassen"));
+  preisK.onclick = () => { location.hash = "#/preise"; };
+  c.append(preisK);
+
+  // Kundenauftraege (v132): aus dem Platzhalter von v86 ist ein echter
+  // Zugang geworden. Die Datenquelle ist NICHT das alte Excel-Blatt
+  // (Liste2346), sondern m.kundenauftrag im Datenstand - gesetzt beim
+  // Verschieben aus der Pitchliste.
+  //
+  // Kennenlerngespraeche und Kooperationen bleiben vorerst leer (keine
+  // Quelle, keine 0 - eine 0 waere eine Behauptung). Abschlussquote und
+  // Oe Auftragswert kommen seit C7 (v213) aus dem Umsatz der Auftraege.
+  const kListe = kundenauftraegeAktuell();
+  const kunden = el("div", "karte block zugang" + (kartenRot(kListe) ? " ampel-rot" : ""));
+  const kAnzahl = kListe.length;
+  const kArchiv = archivAktuell().length;   // v197: je Auftrag, 0 bei "Archiv aus"
+  const kKopf = el("div", "kopf");
+  kKopf.append(el("span", "pill", "Aufträge"),
+               el("span", "badge" + (kAnzahl ? " voll" : ""), String(kAnzahl)));
+  kunden.append(kKopf, el("div", "titel", "Kundenaufträge"),
+    el("div", "kontext", kAnzahl || kArchiv
+      ? `${kAnzahl} aktiv` + (kArchiv ? ` · ${kArchiv} Archiv` : "")
+      : "Noch keine"));
+  kunden.onclick = () => { location.hash = "#/kundenauftraege"; };
+  c.append(kunden);
+
+  // Nutzungsrechte (v200; v125-v199 Platzhalter): steht bewusst UNTER den
+  // Kundenauftraegen - die Rechte entstehen im Auftrag. Zahl = nicht
+  // abgelaufene Rechte. Laeuft eins bald ab, wird die Kachel rot
+  // (Ampel-Streifen wie in der Pitchliste) - keine Popups (Entscheidung F).
+  const nrAlle = alleNutzungsrechte();
+  const nrOffen = nrAlle.filter((x) => x.zustand !== "abgelaufen").length;
+  const nrBald = nrAlle.filter((x) => x.zustand === "laeuft-ab").length;
+  const rechte = el("div", "karte block zugang" + (nrBald ? " ampel-rot" : ""));
+  const rKopf = el("div", "kopf");
+  rKopf.append(el("span", "pill", "Rechte"),
+               el("span", "badge" + (nrOffen ? " voll" : ""), String(nrOffen)));
+  rechte.append(rKopf, el("div", "titel", "Nutzungsrechte"),
+    el("div", "kontext", nrAlle.length
+      ? `${nrOffen} aktiv` + (nrBald ? ` · ${nrBald} läuft${nrBald === 1 ? "" : "en"} bald ab` : "") +
+        (nrAlle.length > nrOffen ? ` · ${nrAlle.length - nrOffen} abgelaufen` : "")
+      : "Noch keine"));
+  rechte.onclick = () => { location.hash = "#/nutzungsrechte"; };
+  c.append(rechte);
+
+  // Kundenpflege (v194, R3; bis v193 Platzhalter, bis v189 "Dauerkunden"):
+  // dritter Ausgang eines Kundenauftrags - dauerhafte Geschaeftsbeziehung.
+  const pListe = kundenpflegeAktuell();
+  const pAnzahl = pListe.length;
+  const bestand = el("div", "karte block zugang" + (kartenRot(pListe) ? " ampel-rot" : ""));
+  const bKopf = el("div", "kopf");
+  bKopf.append(el("span", "pill", "Pflege"),
+               el("span", "badge" + (pAnzahl ? " voll" : ""), String(pAnzahl)));
+  bestand.append(bKopf, el("div", "titel", "Kundenpflege"),
+    el("div", "kontext", pAnzahl
+      ? `${pAnzahl} Kunde${pAnzahl === 1 ? "" : "n"} in der Pflege`
+      : "Noch keine"));
+  bestand.onclick = () => { location.hash = "#/kundenpflege"; };
+  c.append(bestand);
+  weitereKacheln(c);
+}
+// Bis 23.12. auf der eigenen Startseite. Brauchen keinen Snapshot: ohne Daten sind
+// sie der einzige Weg zur Anmeldung (Henne-Ei auf frischem Geraet).
+function weitereKacheln(c) {
+  const kachel = (art, titel, text, tun, leer) => {
+    const k = el("div", "karte block zugang" + (leer ? " leer" : ""));
+    const kopf = el("div", "kopf");
+    kopf.append(el("span", "pill", art));
+    k.append(kopf, el("div", "titel", titel), el("div", "kontext", text));
+    k.onclick = tun;
+    c.append(k);
   };
-  const bewegt = (e) => {
-    if (!g) return;
-    if (!liste.isConnected || !g.karte.isConnected) { ende(false); return; }
-    if (!g.zieht) {
-      if (Math.abs(e.clientX - g.x) > WEG || Math.abs(e.clientY - g.y) > WEG) ende(false);
-      return;
-    }
-    g.px = e.clientX;
-    // Hoehe der Leiste statt des Fingers: der rutscht beim Ziehen leicht nach oben weg
-    const r = liste.getBoundingClientRect();
-    const unter = document.elementFromPoint(e.clientX, r.top + 20);
-    const ziel = unter && unter.closest ? unter.closest("[data-kachel]") : null;
-    if (!ziel || ziel === g.karte || ziel.parentNode !== liste) return;
-    const kinder = Array.prototype.slice.call(liste.children);
-    if (kinder.indexOf(ziel) < kinder.indexOf(g.karte)) liste.insertBefore(g.karte, ziel);
-    else liste.insertBefore(g.karte, ziel.nextSibling);
+  const oeffnen = (id) => () => leisteTippen(LEISTE.find((x) => x.id === id));
+  const montag = wpHeuteMontag();
+  const wp = datenstand ? wpDaten(datenstand) : null, w = wp && wp.wochen[montag];
+  kachel("Woche", "Wochenplan", `KW ${wpKw(montag).kw} · ` + (!wp ? "braucht den Datenstand"
+    : w ? wpOffenZahl(w, wp.abschnitte) + " offen" : "noch nicht angelegt"), oeffnen("plan"), !wp);
+  kachel("Bücher", "Autorin", "Buchprojekte · Marketing · Buchblogger", oeffnen("autorin"));
+  const konto = odKonto();
+  kachel("Speicher", "OneDrive", konto
+    ? (snap ? `Verbunden als ${konto.name || konto.username}` : "Angemeldet, aber keine snapshot.json im Datenbank-Ordner")
+    : OD.fehler() ? "Fehler: " + OD.fehler() : "Nicht verbunden — antippen zum Anmelden", oeffnen("cloud"), !konto);
+}
+
+// Einstellungen, Reiter "Menü": fuenf Plaetze, dahin zieht Andrea ihre Bereiche.
+// Antippen geht auch (naechster freier Platz bzw. herausnehmen).
+function menueEinstellung() {
+  const box = el("div", "menue-wahl");
+  const zeichnen = () => {
+    const slots = leisteSlots(einst.leiste, LEISTE.map((x) => x.id));
+    const knopf = (x, da) => {
+      const k = el("button", da ? "belegt" : "");
+      k.dataset.menue = x.id;
+      const bild = el("i", null, x.bild);
+      bild.setAttribute("aria-hidden", "true");
+      k.append(bild, el("span", null, x.text));
+      return k;
+    };
+    const oben = el("div", "menue-slots");
+    slots.forEach((id, i) => {
+      const platz = el("div", "menue-platz");
+      if (id) {
+        const k = knopf(LEISTE.find((x) => x.id === id));
+        k.setAttribute("aria-label", `Platz ${i + 1}: ${k.textContent}, antippen zum Herausnehmen`);
+        platz.append(k);
+      } else platz.append(el("span", "stand", String(i + 1)));
+      oben.append(platz);
+    });
+    const unten = el("div", "menue-liste");
+    for (const x of LEISTE) unten.append(knopf(x, slots.includes(x.id)));
+    box.replaceChildren(el("div", "stand", "Deine Leiste"), oben, el("div", "stand", "Alle Menüs"), unten);
   };
-  const hoch = () => ende(true);
-  const abbruch = () => ende(false);
-  liste.addEventListener("pointerdown", (e) => {
-    if (g) { ende(false); return; }              // zweiter Finger: abbrechen
-    if (e.button !== undefined && e.button !== 0) return;
-    const karte = e.target && e.target.closest ? e.target.closest("[data-kachel]") : null;
-    if (!karte || karte.parentNode !== liste) return;
-    g = { karte: karte, x: e.clientX, y: e.clientY, zieht: false,
-          vorher: Array.prototype.slice.call(liste.children) };
-    g.timer = setTimeout(() => {
-      if (!g || !liste.isConnected || !g.karte.isConnected) { ende(false); return; }
-      g.zieht = true;
-      kachelKlickSperre = true;
-      g.px = g.x;
-      // Am Rand scrollt die Leiste mit, sonst kaeme man nur bis zum letzten sichtbaren Knopf
-      g.rand = setInterval(() => {
-        if (!g || liste.scrollWidth <= liste.clientWidth) return;
-        const r = liste.getBoundingClientRect();
-        const weg = g.px < r.left + 40 ? -6 : g.px > r.right - 40 ? 6 : 0;
-        if (!weg) return;
-        liste.scrollLeft += weg;
-        bewegt({ clientX: g.px });
-      }, 16);
-      const diese = g;
-      setTimeout(() => { if (g === diese) ende(false); else if (!g) kachelKlickSperre = false; }, 15000);
-      g.karte.classList.add("zieht");
-      if (navigator.vibrate) navigator.vibrate(20);
-    }, LANG);
-    document.addEventListener("pointermove", bewegt, true);
-    document.addEventListener("pointerup", hoch, true);
-    document.addEventListener("pointercancel", abbruch, true);
+  const legen = (id, ziel) => {
+    const slots = leisteSlots(einst.leiste, LEISTE.map((x) => x.id));
+    if (!einstSpeichern({ leiste: leisteLegen(slots, id, ziel) })) {
+      banner("Die Leiste konnte auf diesem Gerät nicht gespeichert werden.");
+    }
+    zeichnen();
+    leisteZeichnen();
+  };
+  let g = null, gezogen = false;
+  const los = () => { g = null; zeichnen(); };
+  const platzUnter = (e) => [...box.querySelectorAll(".menue-platz")].findIndex((p) => {
+    const r = p.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 12 && e.clientY <= r.bottom + 12;
   });
-  // Nur im Ziehmodus das Scrollen unterbinden - sonst scrollt die Seite
-  // unter dem Finger weg und Android schickt pointercancel.
-  liste.addEventListener("touchmove", (e) => { if (g && g.zieht) e.preventDefault(); },
-    { passive: false });
-  liste.addEventListener("contextmenu", (e) => e.preventDefault());
+  box.addEventListener("pointerdown", (e) => {
+    if (g) { los(); return; }                       // zweiter Finger: abbrechen
+    const k = e.target.closest("[data-menue]");
+    gezogen = false;
+    if (!k || e.button) return;
+    g = { k, x: e.clientX, y: e.clientY, ausSlot: Boolean(k.closest(".menue-platz")) };
+    if (k.setPointerCapture) k.setPointerCapture(e.pointerId);
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (!g) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!gezogen && Math.abs(dx) + Math.abs(dy) < 10) return;
+    gezogen = true;
+    g.k.classList.add("zieht");
+    g.k.style.transform = `translate(${dx}px, ${dy}px)`;
+    const ziel = platzUnter(e);
+    box.querySelectorAll(".menue-platz").forEach((p, i) => p.classList.toggle("ziel", i === ziel));
+  });
+  box.addEventListener("pointerup", (e) => {
+    if (!g) return;
+    const { k, ausSlot } = g, ziel = platzUnter(e);
+    g = null;
+    if (!gezogen) return;                           // Tipp: macht der Klick darunter
+    if (ziel >= 0 || ausSlot) legen(k.dataset.menue, ziel); else zeichnen();
+  });
+  box.addEventListener("pointercancel", los);
+  box.addEventListener("contextmenu", (e) => e.preventDefault());
+  box.addEventListener("click", (e) => {
+    const k = e.target.closest("[data-menue]");
+    if (!k || (gezogen && e.detail)) return;        // detail 0 = Tastatur
+    const slots = leisteSlots(einst.leiste, LEISTE.map((x) => x.id));
+    if (slots.includes(k.dataset.menue)) { legen(k.dataset.menue, -1); return; }
+    const frei = slots.indexOf(null);
+    if (frei < 0) banner("Alle fünf Plätze sind belegt. Nimm zuerst ein Menü heraus.");
+    else legen(k.dataset.menue, frei);
+  });
+  zeichnen();
+  return abschnitt("Menüleiste", el("div", "stand", "Zieh ein Menü auf einen der fünf Plätze. Antippen geht auch. " +
+    "Zum Entfernen wieder herausziehen oder antippen."), box,
+    erklaerung("Menüleiste", "Gilt nur für dieses Gerät. Alle Bereiche erreichst du auch über die Kacheln auf der Startseite."));
 }
 
 // Beweis-Sheet fuer den OneDrive-Zugang: listet die oberste Ordner-Ebene.
@@ -11025,6 +11138,8 @@ function renderUgc() {
     `${z.label}: ${z.start} – ${z.ende} · ${snap.quelldateien} Dateien · Stand ${snap.erzeugt.replace("T", " ")}`));
   c.append(kpiKacheln(z.gesamt));
   heuteAnhaengen(c);
+  c.append(el("div", "abschnitt", "Bereiche"));
+  kachelnAnhaengen(c);
   c.append(el("div", "abschnitt", "Marken"));
 
   if (!marken.length) {
@@ -19956,7 +20071,6 @@ document.getElementById("zurueck").onclick = () => {
   location.hash = location.hash.startsWith("#/buecher/") ? "#/buecher" : "#/";
 };
 window.addEventListener("hashchange", render);
-kachelnZiehbar(document.getElementById("leiste"));
 // Nach dem (asynchronen) MSAL-Start einmal neu laden + rendern: die
 // OneDrive-Karte zeigt dann den Login-Zustand, und laden() kann jetzt
 // auch die OneDrive-Kopie des Snapshots beruecksichtigen
