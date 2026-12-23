@@ -1006,6 +1006,7 @@ const REITER = {
   "Sonstiges": "Sonstiges",
   // Einstellungs-Sheet (v61)
   "Darstellung": "Darstellung",
+  "Kategorien": "Kategorien",
   "Umsatzsteuer": "Steuer",       // C7/v213, gilt fuer alle Geraete (v214 umbenannt)
   "Datenstand-Sicherung": "Sicherung",
   "Excel erzeugen": "Sicherung",
@@ -1499,6 +1500,38 @@ function sheetEinstellungen(reiter) {
       erklaerung("Umsatzsteuer",
         "Gilt für alle Geräte (steht im Datenstand) und rückwirkend für alle " +
         "Aufträge. 0 % = Kleinunternehmerin, dann keine Netto-Angabe.")));
+  }
+  if (datenstand) {
+    const kStatus = el("div", "stand");
+    const kZeile = el("div", "chips");
+    const umstellen = el("button", "chip", "Kategorien zusammenfassen");
+    const kListe = el("div", "kontext");
+    const zeigen = () => {
+      const n = kategorienPlan(datenstand.marken).length;
+      kStatus.textContent = n ? `${n} Marken haben eine alte oder abweichende Kategorie.`
+                              : "Alle Kategorien sind einheitlich.";
+      umstellen.disabled = !n;
+    };
+    umstellen.onclick = () => {
+      const plan = kategorienPlan(datenstand.marken);
+      if (!plan.length) { zeigen(); return; }
+      if (!confirm(`${plan.length} Marken auf die neuen Kategorien umstellen?\n` +
+          "Der jetzige Stand wird vorher in den Download-Ordner gesichert.")) return;
+      datenstandBackup("cockpit-vor-kategorien-");
+      kategorienUmstellen(plan);
+      listeVeraltet = true;
+      datenstandPersistieren();
+      kListe.innerHTML = "";
+      for (const x of plan) kListe.append(el("div", null,
+        `${x.m.name}: ${x.alt === x.neu ? x.kopie || "leer" : x.alt} → ${x.neu || "leer"}`));
+      zeigen();
+    };
+    zeigen();
+    kZeile.append(umstellen);
+    wrap.append(abschnitt("Kategorien", kStatus, kZeile, kListe,
+      erklaerung("Kategorien",
+        "Fasst die alten Schreibweisen zu zehn Kategorien zusammen. " +
+        "Eigene Kategorien bleiben stehen, „(Premium)“ wandert in die Notizen.")));
   }
   // Datenstand-Sicherung (Tobias 30.08.): hier statt im OneDrive-Sheet -
   // das Zahnrad ist auch im UGC Dashboard immer erreichbar
@@ -4757,6 +4790,73 @@ function pitchlisteMoeglich(m) {
   return Boolean(m && m.pitchliste && !d(m.pitchliste.rating) &&
     !(m.brandrating && d(m.brandrating.rating)));
 }
+
+// ------------------------------------------------ Kategorien (Andrea 23.12.)
+// Zehn feste Kategorien statt 28 Schreibweisen. Eigene bleiben moeglich.
+const KATEGORIEN = ["Selfcare", "Food", "Tech", "Home", "Schmuck & Accessoires",
+  "Pflanzen", "Papeterie & Workspace", "DIY & Hobby", "Mode", "Familie & Freizeit"];
+// Alte Schreibweise (klein, ohne "(Premium)") -> neue Kategorie.
+const KATEGORIE_ALT = {
+  "food / tech": "Food", "pflanzen / tech": "Pflanzen",
+  "home / duftkerzen": "Home", "home / food": "Home", "home / garden": "Home",
+  "home / küche": "Home", "home / möbel": "Home", "home / ordnung": "Home",
+  "home / tech": "Home", "wasch / putzmittel": "Home",
+  "schmuck": "Schmuck & Accessoires", "accessoires": "Schmuck & Accessoires",
+  "accescoires": "Schmuck & Accessoires",
+  "papeterie": "Papeterie & Workspace", "workspace": "Papeterie & Workspace",
+  "diy": "DIY & Hobby", "diy / hobby": "DIY & Hobby",
+  "mode / accessiores": "Mode", "kleidung": "Mode",
+  "familie": "Familie & Freizeit", "outdoor": "Familie & Freizeit",
+  "yoga": "Familie & Freizeit",
+};
+// Unbekanntes bleibt, wie es ist.
+function kategorieNeu(alt) {
+  const t = String(alt || "").trim();
+  const k = t.replace(/\s*\(premium\)$/i, "").toLowerCase();
+  return KATEGORIEN.find((x) => x.toLowerCase() === k) ||
+    (Object.prototype.hasOwnProperty.call(KATEGORIE_ALT, k) ? KATEGORIE_ALT[k] : t);
+}
+// EINE Quelle fuer alle Ansichten: das Brand Rating. Die Kopie in der
+// Pitchzeile zog beim Aendern nie mit (13 von 65 Marken wichen ab).
+function kategorieVon(m) {
+  return (m.brandrating && m.brandrating.kategorie) ||
+    (m.pitchliste && m.pitchliste.kategorie) || "";
+}
+function kategorieSetzen(m, wert) {
+  if (m.brandrating) m.brandrating.kategorie = wert;
+  if (m.pitchliste) m.pitchliste.kategorie = wert;
+}
+// Was die einmalige Umstellung aendern wuerde; schreibt nichts.
+function kategorienPlan(marken) {
+  return (marken || []).map((m) => {
+    const alt = kategorieVon(m), neu = kategorieNeu(alt);
+    const kopie = m.pitchliste ? m.pitchliste.kategorie || "" : neu;
+    return { m, alt, neu, kopie, premium: /\(premium\)$/i.test(alt.trim()) };
+  }).filter((x) => x.alt !== x.neu || x.kopie !== x.neu);
+}
+function kategorienUmstellen(plan) {
+  for (const x of plan) {
+    kategorieSetzen(x.m, x.neu);
+    const br = x.m.brandrating;
+    if (x.premium && br && !/premium/i.test(br.notizen || ""))
+      br.notizen = (br.notizen ? br.notizen + " · " : "") + "Premium";
+  }
+}
+
+// Warum D? Eigenes Feld (brandrating.dgrund), das Rating selbst bleibt "D":
+// Ordner, Pitchliste und Kennzahlen fragen genau diesen Buchstaben ab.
+const D_GRUENDE = [
+  ["D1", "D1 · 2× gepitcht, abgelehnt oder ohne Antwort"],
+  ["D2", "D2 · passt aktuell nicht (Affiliate / Influencer)"],
+  ["D3", "D3 · keine Lust zu pitchen"]];
+function istD(rating) { return String(rating || "").trim().toUpperCase() === "D"; }
+// Nur ein Vorschlag, gespeichert wird erst mit "Speichern".
+function dGrundVorschlag(m) {
+  const ev = m.events || [];
+  return ev.filter((e) => e && e.typ === "Pitch").length >= 2 &&
+    !ev.some((e) => e && e.positiv) ? "D1" : "";
+}
+
 function sichtbarInPitchliste(m) {
   return pitchlisteMoeglich(m) && !imKundenbereich(m);
 }
@@ -4767,7 +4867,7 @@ function pitchlisteAktuell() {
     // `status` zuletzt: er wird aus den Ereignissen ueberlagert
     // (Etappe C, v167). Hier statt in pitchKarte/pitchPasst/Detail,
     // weil `p` keine Ereignisse traegt - eine Stelle statt vier.
-    .map((m) => ({ name: m.name, ...m.pitchliste,
+    .map((m) => ({ name: m.name, ...m.pitchliste, kategorie: kategorieVon(m),
                    status: statusAnzeige(m) }));
 }
 
@@ -4892,6 +4992,9 @@ function brandPasst(m, s) {
     (!bf.chance || symAnzahl(br.erfolgschance) >= bf.chance) &&
     (!bf.partner || (bf.partner === "ohne" ? !br.partnerart
                                            : br.partnerart === bf.partner)) &&
+    (!bf.kategorie.length || bf.kategorie.includes(br.kategorie)) &&
+    (!bf.dgrund || (istD(br.rating) &&
+      (br.dgrund || "ohne") === bf.dgrund)) &&
     (!s || [m.name, br.status, br.kategorie, br.notizen]
       .join(" ").toLowerCase().includes(s));
 }
@@ -4974,6 +5077,7 @@ const SORT_PITCH = [["", "Dringlichkeit"], ["name", "Name A–Z"],
                     ["budget", "Werbebudget (hoch → niedrig)"],
                     ["budget_auf", "Werbebudget (niedrig → hoch)"]];
 const SORT_BRAND = [["", "Name A–Z"], ["rating", "Rating"],
+                    ["kategorie", "Kategorie"],
                     ["book", "Brand-Book"], ["fit", "Brand Fit"],
                     ["geist", "Begeisterung"], ["chance", "Erfolgschance"],
                     ["erstellt", "Erstellt (neueste zuerst)"]];
@@ -5020,6 +5124,8 @@ function sortiereBrand(liste, art) {
   const k = [...liste];
   const skala = (feld) => (m) => symAnzahl(m.brandrating[feld]);
   if (art === "rating") return k.sort(nachSchluessel((m) => m.brandrating.rating));
+  if (art === "kategorie")
+    return k.sort(nachSchluessel((m) => m.brandrating.kategorie));
   if (art === "book")   // ohne Book zuerst - das ist die Arbeitsliste
     return k.sort(nachSchluessel((m) => (m.brandrating.brandbook ? 1 : 0)));
   if (art === "fit") return k.sort(nachSchluessel(skala("brandfit"), true));
@@ -5037,7 +5143,9 @@ function sortierKnopf(optionen, holen, setzen, zeichnen) {
   const btn = el("button", "chip");
   btn.onclick = () => {
     const wrap = el("div");
-    wrap.append(chipFilter(optionen, holen(), setzen, zeichnen));
+    const reihe = chipFilter(optionen, holen(), setzen, zeichnen);
+    reihe.className += " untereinander";   // Andrea 23.12.
+    wrap.append(reihe);
     sheetOeffnen("Sortierung", wrap);
   };
   return btn;
@@ -5193,6 +5301,7 @@ function kundenauftraegeAktuell() {
       // auftragStatusText (Archiv und Verlauf bleiben bei "offen", Codex F3 #3).
       const fehlt = !statusGueltig(m.kundenauftrag);
       return { name: m.name, ...m.pitchliste, ...m.kundenauftrag,
+               kategorie: kategorieVon(m),
                status: fehlt ? "Status fehlt" : auftragStatusText(m.kundenauftrag.status),
                statusFehlt: fehlt,
                naechsterTermin: cp ? cp.datum : "",
@@ -5217,7 +5326,7 @@ function archivAktuell() {
   if (!archivSichtbar()) return [];        // Einstellung "Archiv aus" (v197)
   return (datenstand ? datenstand.marken || [] : []).flatMap((m) =>
     (m.auftraege || []).filter(Boolean).map((a) => ({
-      name: m.name, ...m.pitchliste, prio: a.prio == null ? null : a.prio,
+      name: m.name, ...m.pitchliste, kategorie: kategorieVon(m), prio: a.prio == null ? null : a.prio,
       seit: a.ende, status: auftragStatusText(a.status),
       naechsterTermin: "", naechsterCheckText: "", ausgang: ausgangText(a),
       fuss: `Auftrag ${a.kennung || 1} · ${ausgangText(a)} am ${a.ende || "—"}` })));
@@ -6048,7 +6157,8 @@ function sheetNeuerKunde() {
 // entstehen neue Brands ("+ Neue Brand", seit v32 hierher verlegt) und
 // hier kommt in Phase 5 der "Rating abgeschlossen"-Knopf dazu.
 const bf = { rating: [], hatRating: "", book: "", befuellt: "", fit: "",
-             geist: "", chance: "", partner: "", suche: "", sortierung: "" };
+             geist: "", chance: "", partner: "", kategorie: [], dgrund: "",
+             suche: "", sortierung: "" };
 
 // Skalenwert aus der Symbol-Kette des Brandrating-Blatts ("⭐⭐⭐" -> 3)
 function symAnzahl(s) {
@@ -6818,6 +6928,8 @@ async function ratingSetzen(m, werte) {
     const br = m.brandrating;
     const altRating = String(br.rating || "").trim();
     Object.assign(br, werte);
+    // Der Grund gilt nur fuer D, auch wenn der Wechsel aus "Daten pruefen" kommt.
+    if (!istD(br.rating)) delete br.dgrund;
     if (m.pitchliste)
       Object.assign(m.pitchliste, { rating: br.rating, geaendert: lokalIso() });
 
@@ -7008,18 +7120,55 @@ function abbruchFormular(m, fertig) {
   return wrap;
 }
 
+// Auswahl D1/D2/D3, nur sichtbar, solange im Formular D gewaehlt ist.
+function dGrundWahl(f) {
+  const knoten = el("div");
+  const reihe = chipFilter(D_GRUENDE, f.dgrund, (w) => { f.dgrund = w; }, () => {});
+  reihe.className += " untereinander";
+  knoten.append(el("div", "stand", "Warum D?"), reihe);
+  const zeigen = () => { knoten.hidden = !istD(f.rating); };
+  zeigen();
+  return { knoten, zeigen };
+}
+
+// Kategorie waehlen: die zehn festen, dazu alle, die es sonst noch gibt.
+// "+ andere" oeffnet ein Textfeld. wert() liefert die Auswahl.
+function kategorieFeld(aktuell) {
+  const knoten = el("div");
+  const s = el("select", "feld");
+  s.setAttribute("aria-label", "Kategorie");
+  const weitere = sonstVorschlaege("brandrating", "kategorie")
+    .filter((k) => !KATEGORIEN.includes(k));
+  if (aktuell && !KATEGORIEN.includes(aktuell) && !weitere.includes(aktuell))
+    weitere.push(aktuell);
+  s.append(new Option("Kategorie wählen", ""));
+  for (const k of [...KATEGORIEN, ...weitere]) s.append(new Option(k, k));
+  s.append(new Option("＋ andere …", "+"));
+  s.value = aktuell || "";
+  const frei = el("input", "feld");
+  frei.placeholder = "Neue Kategorie";
+  frei.setAttribute("aria-label", "Neue Kategorie");
+  frei.hidden = true;
+  s.onchange = () => { frei.hidden = s.value !== "+"; if (!frei.hidden) frei.focus(); };
+  knoten.append(s, frei);
+  return { knoten, wert: () => (s.value === "+" ? frei.value.trim() : s.value) };
+}
+
 function ratingFormular(m, fertig) {
   const br = m.brandrating;
   const wrap = el("div");
   const f = { rating: String(br.rating || "").trim(),
     fit: symAnzahl(br.brandfit), geist: symAnzahl(br.begeisterung),
-    chance: symAnzahl(br.erfolgschance) };
+    chance: symAnzahl(br.erfolgschance),
+    dgrund: br.dgrund || dGrundVorschlag(m) };
   const skala = [1, 2, 3, 4, 5].map((n) => [n, String(n)]);
+  const grund = dGrundWahl(f);
   const zeile = (titel, paare, feld) => wrap.append(
     el("div", "stand", titel),
-    chipFilter(paare, f[feld], (w) => { f[feld] = w; }, () => {}));
+    chipFilter(paare, f[feld], (w) => { f[feld] = w; }, () => { grund.zeigen(); }));
   zeile("Rating (A–D)",
     [["A", "A"], ["B", "B"], ["C", "C"], ["D", "D — inaktiv"]], "rating");
+  wrap.append(grund.knoten);
   zeile("Brand Fit", skala, "fit");
   zeile("Begeisterung", skala, "geist");
   zeile("Erfolgschance", skala, "chance");
@@ -7039,6 +7188,7 @@ function ratingFormular(m, fertig) {
       brandfit: "⭐".repeat(f.fit || 0),
       begeisterung: "❤️".repeat(f.geist || 0),
       erfolgschance: "⭐".repeat(f.chance || 0) };
+    if (istD(f.rating)) werte.dgrund = f.dgrund || "";
     ok.disabled = true;
     try {
       if (await ratingSetzen(m, werte) === null) return;   // laeuft schon
@@ -7344,7 +7494,6 @@ function bereichVerwaltung(m) {
 // wir wissen nicht, wie lang ihr Inhalt wird.
 const SONST_FELDER = [
   ["Status", "brandrating", "status", true, false],
-  ["Kategorie / Nische", "brandrating", "kategorie", true, true],
   ["Notizen", "brandrating", "notizen", false, true],
 ];
 // Kooperation steht nicht mehr in der Liste: seit v224 Auswahl + Datum,
@@ -7469,6 +7618,11 @@ function bereichSonstiges(m, fertig) {
     speichern.push(() => { m[zweig][name] = i.value.trim(); });
   };
 
+  if (m.brandrating || m.pitchliste) {
+    const kat = kategorieFeld(kategorieVon(m));
+    kachel("Kategorie", true).append(kat.knoten);
+    speichern.push(() => kategorieSetzen(m, kat.wert()));
+  }
   for (const [label, zweig, name, vorschlag, breit] of SONST_FELDER)
     feld(label, zweig, name, vorschlag, breit);
 
@@ -7572,7 +7726,8 @@ function brKarte(m) {
   const karte = el("div", "karte" + (br.brandbook ? "" : " leer"));
   const kopf = el("div", "kopf");
   // Rechts oben das Rating, darunter die Partnerart (v223) - leer = nichts.
-  const rechts = el("span", "kopf-rechts", br.rating ? "Rating " + br.rating : "");
+  const rechts = el("span", "kopf-rechts", br.rating
+    ? "Rating " + br.rating + (istD(br.rating) && br.dgrund ? " · " + br.dgrund : "") : "");
   if (br.partnerart) rechts.append(el("div", null, br.partnerart));
   kopf.append(el("span", "pill", br.kategorie || "—"), rechts);
   const skalen = [br.brandfit, br.begeisterung, br.erfolgschance]
@@ -7609,6 +7764,8 @@ function sheetBrandrating(m) {
       ["Status", br.status], ["Kategorie", br.kategorie],
       ["Brand Fit", br.brandfit], ["Begeisterung", br.begeisterung],
       ["Erfolgschance", br.erfolgschance], ["Rating (A-D)", br.rating],
+      ["Warum D", istD(br.rating)
+        ? (D_GRUENDE.find(([k]) => k === br.dgrund) || [, "noch kein Grund"])[1] : ""],
       // Beide Stufen einzeln sichtbar (Tobias 01.09., v43)
       ["Brand-Book erstellen", br.brandbook ? "✓ erstellt" : "offen"],
       ["Brand-Book befüllt", inPitchliste(m) ? "✓ befüllt" : "offen"],
@@ -7828,6 +7985,15 @@ function renderBrandrating() {
       wrap.append(filterGruppe("Rating", ratings.map((r) => [r, r]),
         () => bf.rating, (w) => { bf.rating = w; }, zeichnen, true));
     }
+    wrap.append(filterGruppe("D-Grund",
+      [...D_GRUENDE, ["ohne", "D ohne Grund"]],
+      () => bf.dgrund, (w) => { bf.dgrund = w; }, zeichnen));
+    const kategorien = [...new Set(alle.map((m) => m.brandrating.kategorie)
+      .filter(Boolean))].sort(nameVgl);
+    if (kategorien.length > 1) {
+      wrap.append(filterGruppe("Kategorie", kategorien.map((k) => [k, k]),
+        () => bf.kategorie, (w) => { bf.kategorie = w; }, zeichnen, true));
+    }
     // Getrennt vom Rating-Filter darueber: dort waehlt man KONKRETE
     // Ratings, hier geht es um "ueberhaupt schon bewertet?" - das ist
     // Andreas Arbeitsliste, die Brands ohne Rating.
@@ -7862,7 +8028,7 @@ function renderBrandrating() {
 
   function zeichnen() {
     const n = [bf.rating, bf.hatRating, bf.book, bf.befuellt, bf.partner,
-      bf.fit, bf.geist, bf.chance]
+      bf.fit, bf.geist, bf.chance, bf.kategorie, bf.dgrund]
       .filter(gesetzt).length;
     filterBtn.textContent = "⛭ Filter" + (n ? ` · ${n} aktiv` : "");
     filterBtn.classList.toggle("aktiv", n > 0);
@@ -11889,23 +12055,8 @@ function sheetNeueBrand(vorlage) {
   const name = el("input", "suche");
   name.placeholder = "Name der Brand";
   name.value = (vorlage && vorlage.name) || "";
-  const kategorie = el("input", "suche");
-  kategorie.placeholder = "Kategorie/Nische";
-  kategorie.setAttribute("list", "kategorien-liste");
-  const dl = el("datalist"); // native Vorschläge aus den vorhandenen Kategorien
-  dl.id = "kategorien-liste";
-  // Vorschlaege aus dem Datenbestand (v104) - vorher aus den Excel-Zeilen.
-  // Beide Abschnitte, damit auch eine frisch angelegte Brand ohne
-  // Pitchzeile ihre Kategorie beisteuert.
-  for (const k of [...new Set((datenstand ? datenstand.marken || [] : [])
-      .flatMap((m) => [(m.pitchliste || {}).kategorie,
-                       (m.brandrating || {}).kategorie])
-      .filter(Boolean))].sort()) {
-    const o = el("option");
-    o.value = k;
-    dl.append(o);
-  }
-  wrap.append(name, kategorie, dl);
+  const kategorie = kategorieFeld("");
+  wrap.append(name, kategorie.knoten);
   const web = el("input", "suche"), ig = el("input", "suche");
   if (vorlage) {
     web.placeholder = "Website";
@@ -11915,12 +12066,14 @@ function sheetNeueBrand(vorlage) {
     wrap.append(web, ig);
   }
   // Erfolgschance im Standard 3 (Andreas Workflow, 31.08.)
-  const f = { rating: "", fit: "", geist: "", chance: 3 };
+  const f = { rating: "", fit: "", geist: "", chance: 3, dgrund: "" };
+  const grund = dGrundWahl(f);
   const skala = [1, 2, 3, 4, 5].map((n) => [n, String(n)]);
   const zeile = (titel, paare, feld) => wrap.append(
     el("div", "stand", titel),
-    chipFilter(paare, f[feld], (w) => { f[feld] = w; }, () => {}));
+    chipFilter(paare, f[feld], (w) => { f[feld] = w; }, () => { grund.zeigen(); }));
   zeile("Rating (A–D)", ["A", "B", "C", "D"].map((r) => [r, r]), "rating");
+  wrap.append(grund.knoten);
   zeile("Brand Fit", skala, "fit");
   zeile("Begeisterung", skala, "geist");
   zeile("Erfolgschance", skala, "chance");
@@ -11943,7 +12096,7 @@ function sheetNeueBrand(vorlage) {
     const gruende = gw ? gw.wahl() : [];
     if (!gruende) return;
     if (vorlage && vorlage.danach) vorlage.danach({ gruende, rating: f.rating, marke: n });
-    brandAnlegen(n, kategorie.value.trim(), f, ki);
+    brandAnlegen(n, kategorie.wert(), f, ki);
     history.back(); // Sheet zu, popstate zeichnet die Liste frisch
   };
   okZ.append(ok);
@@ -12010,6 +12163,7 @@ function brandAnlegen(name, kategorie, f, kerninfos) {
       begeisterung: "❤️".repeat(f.geist || 0),
       erfolgschance: "⭐".repeat(f.chance || 0),
       rating: f.rating, brandbook: "", notizen: "",
+      ...(istD(f.rating) && f.dgrund ? { dgrund: f.dgrund } : {}),
     },
     erstellt: jetzt, // von der App angelegt -> darf gelöscht werden
   });

@@ -336,6 +336,11 @@ main {
    nichts, nach .datum/.feld (0/10px) kommt der fehlende Abstand dazu.
    Zwei Knopfzeilen untereinander bleiben eng. */
 :not(.chips) + .chips { margin-top: 12px; }
+.feld[hidden] { display: none; }
+/* Auswahl untereinander statt waagerecht (Andrea 23.12.) */
+.chips.untereinander { flex-direction: column; overflow-x: visible; }
+.chips.untereinander .chip { text-align: left; padding: 8px 14px; }
+.fgruppe > .chips:not(.untereinander) { flex-wrap: wrap; overflow-x: visible; }
 .chip {
   flex: 0 0 auto;
   min-height: 44px;
