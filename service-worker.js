@@ -4,7 +4,8 @@
 const CACHE = "cockpit-v236"; // bei jedem Release hochzaehlen, sonst kriegt das Handy die alte Version
 const DATEIEN = ["index.html", "style.css", "app.js", "manifest.json",
                  "msal-browser.min.js", "jszip.min.js", "onedrive.js",
-                 "icons/icon-192.png", "icons/icon-512.png"];
+                 "icons/icon-192.png", "icons/icon-512.png",
+                 "angebot/logo.png", "angebot/satisfy.woff2", "angebot/montserrat.woff2"];
 
 // Kein skipWaiting: der neue Worker installiert seinen Cache und bleibt
 // dann im WARTESTAND stehen, bis die App ihn per Nachricht weckt (v98).

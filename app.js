@@ -2,7 +2,7 @@
 //   #/            Hauptmenue (neutrale Huelle - spaeter mehrere Bereiche)
 //   #/ugc         UGC KPI-Dashboard: Monats-Chips, Kacheln mit Sparkline, Brand-Container
 //   #/ugc/<name>  Firmen-Karten einer Brand-Gruppe
-//   #/buecher     Platzhalter fuer den Buecher-Bereich
+//   #/buecher     Autorin (Buchprojekte, Marketing, Blogger), eigene Datenbank
 // KPI-Kachel antippen -> Sheet mit Verlaufs-Diagramm (Monatswerte).
 // Firmen-Karte antippen -> Sheet mit kompletter Pitch-/Antwort-Historie.
 // Daten: daten/snapshot.json (export_snapshot.py / Update-Button via server.py).
@@ -9445,6 +9445,29 @@ function wpOrtListe(woche, ort, anlegen) {
   return (ex[ort.art] = []);
 }
 
+// Tag, in dem eine Aufgabe steht (0 = Montag), sonst -1 (z. B. "Liegen geblieben").
+function wpTagVon(woche, id) {
+  return (woche && Array.isArray(woche.tage) ? woche.tage : [])
+    .findIndex((t) => t && Array.isArray(t.aufgaben) && t.aufgaben.some((a) => a && a.id === id));
+}
+// Darf die Aufgabe dorthin? Prueft Quelle UND Ziel, aendert nichts.
+function wpVerschiebbar(wp, montag, id, zielMontag, tag) {
+  const f = wpFinde(wp, montag, id);
+  return Boolean(f && !f.eltern && wp.wochen[zielMontag] &&
+    wpOrtListe(wp.wochen[zielMontag], { art: "tag", tag }));
+}
+// Haengt die ganze Aufgabe um (ID, Zustand, Unterpunkte bleiben). Zum selben
+// Tag: nichts. false = nichts geaendert.
+function wpVerschieben(wp, montag, id, zielMontag, tag) {
+  if (!wpVerschiebbar(wp, montag, id, zielMontag, tag)) return false;
+  const f = wpFinde(wp, montag, id);
+  const ziel = wpOrtListe(wp.wochen[zielMontag], { art: "tag", tag });
+  if (ziel === f.liste) return true;
+  f.liste.splice(f.liste.indexOf(f.aufgabe), 1);
+  ziel.push(f.aufgabe);
+  return true;
+}
+
 // Text eines Text-Abschnitts: Notizen am alten Platz, eigene in w.extra.
 function wpText(woche, id) {
   if (!woche) return "";
@@ -10070,22 +10093,53 @@ function sheetWpAufgabe(montag, ort, id) {
   const plus = el("button", "chip", "＋ Unterpunkt");
   plus.onclick = () => { unter.push({ id: "", text: "", zustand: "offen" }); zeichneUnter(); };
   plusZ.append(plus);
+  // Verschieben (Andrea 23.12.): Woche und Tag waehlen statt ziehen.
+  const naechste = wpMontag(montag, 1);
+  const ziel = { montag, tag: id ? wpTagVon(wp.wochen[montag], id) : -1 };
+  const vonTag = ziel.tag;
+  const zielTeil = el("div");
+  if (id) {
+    const woZ = el("div", "chips"), taZ = el("div", "chips wp-zieltage");
+    const zeichneZiel = () => {
+      woZ.innerHTML = ""; taZ.innerHTML = "";
+      for (const [mo, name] of [[montag, "Diese Woche"], [naechste, "Nächste Woche"]]) {
+        const b = el("button", "chip" + (ziel.montag === mo ? " aktiv" : ""), name);
+        b.disabled = !wp.wochen[mo];
+        b.onclick = () => { ziel.montag = mo; zeichneZiel(); };
+        woZ.append(b);
+      }
+      WP_TAGE.forEach((name, i) => {
+        const b = el("button", "chip" + (ziel.tag === i ? " aktiv" : ""), name.slice(0, 2));
+        b.setAttribute("aria-label", name);
+        b.onclick = () => { ziel.tag = i; zeichneZiel(); };
+        taZ.append(b);
+      });
+    };
+    zeichneZiel();
+    zielTeil.append(el("div", "stand", "Tag"), woZ, taZ);
+    if (!wp.wochen[naechste]) zielTeil.append(el("div", "kontext",
+      "Nächste Woche ist noch nicht angelegt. Erst anlegen, dann verschieben."));
+  }
   const okZ = el("div", "chips");
   const ok = el("button", "chip haupt", "✓ Speichern");
   ok.onclick = () => {
     const t = text.value.trim();
     if (!t) { banner("Bitte einen Text eintragen."); return; }
+    const weg = id && (ziel.montag !== montag || ziel.tag !== vonTag);
+    if (weg && ziel.tag < 0) { banner("Bitte einen Tag wählen."); return; }
     const neuUnter = unter.map((u) => ({ id: u.id || wpId(), text: String(u.text || "").trim(),
       zustand: u.zustand })).filter((u) => u.text);
     const z = zustand.wert();
     if (id) {
-      wpSheetSpeichern((roh) => Boolean(wpFinde(roh, montag, id)), (w) => {
+      wpSheetSpeichern((roh) => (weg ? wpVerschiebbar(roh, montag, id, ziel.montag, ziel.tag)
+        : Boolean(wpFinde(roh, montag, id))), (w) => {
         const g = wpFinde(w, montag, id).aufgabe;
         // Felder, die eine spaetere Fassung an Unterpunkte haengt, bleiben.
         const alt = new Map(g.unter.map((u) => [u.id, u]));
         g.text = t;
         g.zustand = z;
         g.unter = neuUnter.map((u) => Object.assign(alt.get(u.id) || {}, u));
+        if (weg) wpVerschieben(w, montag, id, ziel.montag, ziel.tag);
       });
     } else {
       // Hoechstzahl erst beim Speichern aus dem AKTUELLEN Stand (Codex v232,
@@ -10122,7 +10176,7 @@ function sheetWpAufgabe(montag, ort, id) {
     okZ.append(loe);
   }
   wrap.append(el("div", "stand", "Aufgabe"), text,
-    el("div", "stand", "Zustand"), zustand.knoten,
+    el("div", "stand", "Zustand"), zustand.knoten, zielTeil,
     el("div", "stand", "Unterpunkte"), ul, plusZ, okZ);
   sheetOeffnen(id ? "Aufgabe bearbeiten" : "Neue Aufgabe", wrap);
 }
@@ -10462,9 +10516,9 @@ function renderHauptmenu() {
   ugc.onclick = () => { location.hash = "#/ugc"; };
   ugc.dataset.kachel = "ugc";
 
-  const buecher = el("div", "karte menue-karte leer");
-  buecher.append(el("div", "titel", "Bücher"),
-                 el("div", "kontext", "Platzhalter — Inhalt folgt"));
+  const buecher = el("div", "karte menue-karte");
+  buecher.append(el("div", "titel", "Autorin"),
+                 el("div", "kontext", "Buchprojekte · Marketing · Buchblogger"));
   buecher.onclick = () => { location.hash = "#/buecher"; };
   buecher.dataset.kachel = "buecher";
 
@@ -10811,6 +10865,16 @@ function renderUgc() {
     c.append(zugang);
   }
 
+  // Preiskalkulation (Andrea 23.12.): zwischen Pitchliste und Kundenauftraegen
+  const preisK = el("div", "karte block zugang");
+  const preisKopf = el("div", "kopf");
+  preisKopf.append(el("span", "pill", "Angebot"));
+  preisK.append(preisKopf, el("div", "titel", "Preiskalkulation"),
+    el("div", "kontext", datenstand && datenstand.preise ? "Preis berechnen, Angebot als PDF"
+      : "Platzhalter-Preise, bitte anpassen"));
+  preisK.onclick = () => { location.hash = "#/preise"; };
+  c.append(preisK);
+
   // Kundenauftraege (v132): aus dem Platzhalter von v86 ist ein echter
   // Zugang geworden. Die Datenquelle ist NICHT das alte Excel-Blatt
   // (Liste2346), sondern m.kundenauftrag im Datenstand - gesetzt beim
@@ -10952,21 +11016,601 @@ function renderGruppe(name) {
   }
 }
 
-function renderBuecher() {
-  kopfzeile("Bücher", true);
+// ------------------------------------------------ Preiskalkulation (Andrea 23.12.)
+// Gerechnet wird in Cent. Die Zahlen sind PLATZHALTER, bis Andrea ihre
+// Preisliste speichert (datenstand.preise).
+const PREISE_STD = {
+  pakete: [
+    { name: "Kurzgeschichte", videos: 1, cent: 22000, text: "Ein Hook, eine Geschichte. Ideal, um UGC zu testen." },
+    { name: "Novelle", videos: 3, cent: 59000, text: "Drei Einstiege, eine Botschaft. So siehst du, was am besten läuft." },
+    { name: "Roman", videos: 5, cent: 89000, text: "Eine Serie mit rotem Faden. Für Marken, die regelmäßig testen." }],
+  // prozent null = "nach Absprache"
+  nutzung: [
+    { name: "Eigene Kanäle", prozent: 0 },
+    { name: "Werbeanzeige bis 3 Monate", prozent: 30 },
+    { name: "Werbeanzeige bis 12 Monate", prozent: 60 },
+    { name: "Werbeanzeige dauerhaft", prozent: null }],
+  extras: [
+    { name: "Zweiter Einstieg", cent: 4000, menge: true },
+    { name: "Ungeschnittenes Material", cent: 6000 },
+    { name: "Nur das Skript", cent: 9000 },
+    { name: "Fünf Produktfotos", cent: 12000 },
+    { name: "Englische Untertitel", cent: 3000 }],
+  hinweis: "",
+};
+const PREISE_IMMER = "Idee und Skript · Dreh, Schnitt und Untertitel · eine Runde Änderungen · " +
+  "Nutzung auf euren eigenen Kanälen · Hochformat, andere Formate gern";
+const PREISE_MAX_VIDEOS = 20;
+
+function preiseDaten() { return (datenstand && datenstand.preise) || PREISE_STD; }
+function euroText(cent) {
+  return (cent / 100).toLocaleString("de-DE",
+    { minimumFractionDigits: cent % 100 ? 2 : 0, maximumFractionDigits: 2 }) + " €";
+}
+// "1.250,50" -> 125050; null = keine gueltige Zahl.
+function centLesen(text) {
+  const t = String(text || "").trim().replace(/\s*€$/, "");
+  if (!/^(\d+|\d{1,3}(\.\d{3})+)(,\d{1,2})?$/.test(t)) return null;
+  return Math.round(Number(t.replace(/\./g, "").replace(",", ".")) * 100);
+}
+// Guenstigste Kombination, die genau n Videos ergibt: { cent, zahl: { Index: Anzahl } }.
+function paketKombi(pakete, n) {
+  const best = [{ cent: 0, zahl: {} }];
+  for (let i = 1; i <= n; i++) {
+    pakete.forEach((p, k) => {
+      const vor = p.videos > 0 ? best[i - p.videos] : null;
+      if (!vor || (best[i] && best[i].cent <= vor.cent + p.cent)) return;
+      best[i] = { cent: vor.cent + p.cent, zahl: { ...vor.zahl, [k]: (vor.zahl[k] || 0) + 1 } };
+    });
+  }
+  return best[n] || null;
+}
+// wahl: { videos, nutzung: Index, extras: { Index: Anzahl } }.
+// Prozente gelten nur fuer den Videopreis, Extras je Auftrag.
+// offen = "nach Absprache" dabei, dann ist die Summe kein Endpreis.
+function preisRechnen(preise, wahl) {
+  const zeilen = [];
+  const kombi = paketKombi(preise.pakete, wahl.videos);
+  if (!kombi) return null;
+  for (const [k, zahl] of Object.entries(kombi.zahl)) {
+    const p = preise.pakete[k];
+    zeilen.push({ text: `${zahl > 1 ? zahl + " × " : ""}${p.name} (${p.videos} ${p.videos === 1 ? "Video" : "Videos"})`,
+                  cent: zahl * p.cent });
+  }
+  preise.extras.forEach((x, i) => {
+    const zahl = wahl.extras[i] || 0;
+    if (zahl) zeilen.push({ text: (zahl > 1 ? zahl + " × " : "") + x.name, cent: zahl * x.cent });
+  });
+  const n = preise.nutzung[wahl.nutzung];
+  let offen = false;
+  if (n && wahl.videos) {
+    if (n.prozent === null) { offen = true; zeilen.push({ text: n.name, cent: null }); }
+    else if (n.prozent) zeilen.push({ text: `${n.name}, ${n.prozent} % von ${euroText(kombi.cent)}`,
+                                      cent: Math.round(kombi.cent * n.prozent / 100) });
+  }
+  return { zeilen, offen, cent: zeilen.reduce((s, z) => s + (z.cent || 0), 0) };
+}
+function preisText(z) { return z.cent === null ? "nach Absprache" : euroText(z.cent); }
+function summeText(r) { return r.offen ? `${euroText(r.cent)} + Nutzung nach Absprache` : euroText(r.cent); }
+function angebotText(r, kunde, hinweis) {
+  return [`Angebot${kunde ? " für " + kunde : ""}`, "",
+    ...r.zeilen.map((z) => `${z.text}: ${preisText(z)}`), "",
+    "Gesamt: " + summeText(r), "", "Immer dabei: " + PREISE_IMMER,
+    ...(hinweis ? ["", hinweis] : [])].join("\n");
+}
+
+// Bleibt beim Navigieren erhalten, wird nicht gespeichert.
+const preisWahl = { videos: 3, nutzung: 0, extras: {}, kunde: "" };
+
+function renderPreise() {
+  kopfzeile("Preiskalkulation", true);
   const c = document.getElementById("inhalt");
   c.innerHTML = "";
+  if (!datenstand) {
+    c.append(el("div", "leerzustand", "Braucht den Datenstand — App einmal mit Internet öffnen."));
+    return;
+  }
+  const preise = preiseDaten();
+  if (!datenstand.preise) c.append(el("div", "karte block warnung",
+    "Das sind Platzhalter-Preise. Unter „✎ Preise ändern“ trägst du deine ein."));
+  const kunde = el("input", "suche");
+  kunde.placeholder = "Für welche Marke? (optional)";
+  kunde.value = preisWahl.kunde;
+  kunde.oninput = () => { preisWahl.kunde = kunde.value; };
+  c.append(kunde);
 
-  // Platzhalter-Struktur aus Projektparameter.md (Fehlerreihe)
-  const block = el("div", "karte block leer");
+  const zaehler = (titel, min, max, holen, setzen) => {
+    const z = el("div", "preis-zeile");
+    const zahl = el("b", null, String(holen()));
+    const knopf = (zeichen, d) => {
+      const b = el("button", "chip", zeichen);
+      b.setAttribute("aria-label", `${titel} ${d > 0 ? "mehr" : "weniger"}`);
+      b.onclick = () => {
+        setzen(Math.max(min, Math.min(max, holen() + d)));
+        zahl.textContent = String(holen());
+        zeichnen();
+      };
+      return b;
+    };
+    z.append(el("span", null, titel), knopf("−", -1), zahl, knopf("＋", 1));
+    return z;
+  };
+  c.append(zaehler("Videos", 0, PREISE_MAX_VIDEOS,
+    () => preisWahl.videos, (n) => { preisWahl.videos = n; }));
+  const nutzung = chipFilter(preise.nutzung.map((n, i) => [i,
+    n.name + (n.prozent === null ? " · nach Absprache" : n.prozent ? ` · +${n.prozent} %` : " · inklusive")]),
+    preisWahl.nutzung, (w) => { preisWahl.nutzung = w === "" ? 0 : w; }, () => zeichnen());
+  nutzung.className += " untereinander";
+  c.append(el("div", "stand", "Nutzung"), nutzung, el("div", "stand", "Extras"));
+  preise.extras.forEach((x, i) => {
+    c.append(zaehler(`${x.name} · ${euroText(x.cent)}`, 0, x.menge ? 10 : 1,
+      () => preisWahl.extras[i] || 0, (n) => { preisWahl.extras[i] = n; }));
+  });
+
+  const ergebnis = el("div", "karte block");
+  const knoepfe = el("div", "chips");
+  const pdf = el("button", "chip haupt", "Als PDF");
+  pdf.onclick = () => angebotDrucken(preisRechnen(preise, preisWahl), preisWahl.kunde.trim(), preise);
+  const kopie = el("button", "chip", "Text kopieren");
+  kopie.onclick = () => textKopieren(
+    angebotText(preisRechnen(preise, preisWahl), preisWahl.kunde.trim(), preise.hinweis));
+  knoepfe.append(pdf, kopie);
+  const mehr = el("div", "chips");
+  const aendern = el("button", "chip", "✎ Preise ändern");
+  aendern.onclick = sheetPreise;
+  const liste = el("button", "chip", "Preisliste als PDF");
+  liste.onclick = () => preislisteDrucken(preise);
+  mehr.append(aendern, liste);
+  c.append(ergebnis, knoepfe, mehr);
+  zeichnen();
+
+  function zeichnen() {
+    const r = preisRechnen(preise, preisWahl);
+    ergebnis.innerHTML = "";
+    pdf.disabled = kopie.disabled = !r || !r.zeilen.length;
+    if (!r) {
+      ergebnis.append(el("div", "leerzustand", "Für diese Anzahl Videos gibt es kein passendes Paket."));
+      return;
+    }
+    for (const z of r.zeilen) {
+      const zeile = el("div", "preis-zeile");
+      zeile.append(el("span", null, z.text), el("b", null, preisText(z)));
+      ergebnis.append(zeile);
+    }
+    const summe = el("div", "preis-zeile preis-summe");
+    summe.append(el("span", null, "Gesamt"), el("b", null, summeText(r)));
+    ergebnis.append(summe);
+  }
+}
+
+function sheetPreise() {
+  const neu = JSON.parse(JSON.stringify(preiseDaten()));
+  const wrap = el("div");
+  const pruefen = [];
+  const feld = (label, wert, setzen) => {
+    const i = el("input", "feld");
+    i.value = wert;
+    i.inputMode = "decimal";
+    i.setAttribute("aria-label", label);
+    wrap.append(el("div", "stand", label), i);
+    pruefen.push(() => (setzen(i.value) ? "" : label));
+  };
+  const cent = (label, ziel) => feld(label + " (€)", euroText(ziel.cent).replace(" €", ""), (t) => {
+    const w = centLesen(t);
+    if (w === null) return false;
+    ziel.cent = w;
+    return true;
+  });
+  for (const p of neu.pakete) cent(`${p.name}, ${p.videos} ${p.videos === 1 ? "Video" : "Videos"}`, p);
+  for (const n of neu.nutzung.filter((x) => x.prozent !== 0)) {
+    feld(n.name + " (%, leer = nach Absprache)", n.prozent === null ? "" : String(n.prozent), (t) => {
+      const w = t.trim();
+      if (w && !/^\d{1,3}$/.test(w)) return false;
+      n.prozent = w ? Number(w) : null;
+      return true;
+    });
+  }
+  for (const x of neu.extras) cent(x.name, x);
+  const hinweis = el("textarea", "suche");
+  hinweis.rows = 2;
+  hinweis.placeholder = "z. B. ob die Preise netto oder brutto sind";
+  hinweis.value = neu.hinweis || "";
+  wrap.append(el("div", "stand", "Hinweis unter Preisliste und Angebot"), hinweis);
+  const okZ = el("div", "chips");
+  const ok = el("button", "chip haupt", "✓ Speichern");
+  ok.onclick = () => {
+    const falsch = pruefen.map((p) => p()).filter(Boolean);
+    if (falsch.length) { banner("Bitte prüfen: " + falsch[0]); return; }
+    neu.hinweis = hinweis.value.trim();
+    datenstand.preise = neu;
+    listeVeraltet = true;
+    datenstandPersistieren();
+    history.back();
+  };
+  okZ.append(ok);
+  wrap.append(okZ);
+  sheetOeffnen("Preise ändern", wrap);
+}
+
+async function textKopieren(text) {
+  // Ohne HTTPS gibt es keine Zwischenablage: dann den Text zum Markieren zeigen.
+  try { await navigator.clipboard.writeText(text); banner("Text kopiert."); return; } catch (_) {}
+  const t = el("textarea", "suche");
+  t.rows = 14;
+  t.value = text;
+  sheetOeffnen("Text zum Kopieren", t);
+  t.select();
+}
+
+// ---- PDF: Druckansicht im Aussehen der Homepage, das PDF macht der Browser.
+function druckTabelle(zeilen) {
+  const t = el("table");
+  for (const [a, b, klasse] of zeilen) {
+    const tr = el("tr", klasse || null);
+    tr.append(el("td", null, a), el("td", null, b));
+    t.append(tr);
+  }
+  return t;
+}
+async function drucken(titel, betont, teile, hinweis) {
+  const alt = document.getElementById("druck");
+  if (alt) alt.remove();
+  const blatt = el("div");
+  blatt.id = "druck";
+  const oben = el("div", "druck-kopf");
+  const logo = el("img");
+  logo.alt = "UGC by Andrea Fischer";
+  logo.src = "angebot/logo.png";
+  oben.append(logo);
+  // Bis Andrea ihre Preise gespeichert hat, darf das Blatt nicht echt aussehen.
+  if (!(datenstand && datenstand.preise)) oben.append(el("span", "druck-entwurf", "ENTWURF"));
+  const h = el("h3", null, titel + " ");
+  h.append(el("span", null, betont));
+  const fuss = el("div", "druck-fuss");
+  for (const x of ["Andrea Fischer", "info@ugc-andreafischer.de", "ugc-andreafischer.de"]) fuss.append(el("span", null, x));
+  blatt.append(oben, h, ...teile);
+  if (hinweis) blatt.append(el("p", null, hinweis));
+  blatt.append(fuss);
+  document.body.append(blatt);
+  // Erst drucken, wenn Logo und Schriften da sind, sonst fehlen sie im PDF.
+  try { await Promise.all([logo.decode(), document.fonts.load("20px Satisfy"), document.fonts.load("20px Montserrat")]); } catch (_) {}
+  window.print();
+}
+function angebotDrucken(r, kunde, preise) {
+  return drucken(kunde ? "Angebot für" : "Dein", kunde || "Angebot", [
+    el("p", null, "Datum: " + deDatum(isoInTagen(0))), el("h4", null, "Leistung"),
+    druckTabelle([...r.zeilen.map((z) => [z.text, preisText(z)]), ["Gesamt", summeText(r), "druck-summe"]]),
+    el("h4", null, "Immer dabei"), el("p", null, PREISE_IMMER)], preise.hinweis);
+}
+function preislisteDrucken(preise) {
+  const pakete = el("div", "druck-pakete");
+  preise.pakete.forEach((p, i) => {
+    const k = el("div", i === 1 ? "druck-tipp" : null);
+    k.append(el("em", null, p.name), el("b", null, euroText(p.cent)),
+      el("small", null, `${p.videos} ${p.videos === 1 ? "Video" : "Videos"}${i === 1 ? " · Empfehlung" : ""}`),
+      el("span", null, p.text));
+    pakete.append(k);
+  });
+  const spalten = el("div", "druck-zwei");
+  const links = el("div"), rechts = el("div");
+  links.append(el("h4", null, "Nutzung"), druckTabelle(preise.nutzung.map((n) => [n.name,
+    n.prozent === null ? "nach Absprache" : n.prozent ? `+${n.prozent} %` : "inklusive"])));
+  rechts.append(el("h4", null, "Extras"), druckTabelle(preise.extras.map((x) => [x.name, euroText(x.cent)])));
+  spalten.append(links, rechts);
+  return drucken("Deine Geschichte,", "dein Umfang.",
+    [pakete, el("h4", null, "Immer dabei"), el("p", null, PREISE_IMMER), spalten], preise.hinweis);
+}
+
+// ---------------------------------------------------- Autorin (Andrea 23.12.)
+// EIGENE Datenbank, nicht im datenstand (Tobias 23.12.): Buchprojekte,
+// Marketing und Buchblogger haben mit den UGC-Kennzahlen nichts zu tun.
+// shortcut: liegt nur auf dem Geraet (IndexedDB "autorin"), vor dem Einbau ins
+// Original braucht es OneDrive-Datei, Abgleich und Sicherung.
+let autorin = null;
+let autorinFehler = "";
+const AUTORIN_LISTEN = ["buecher", "marketing", "blogger", "koops"];
+const AUTORIN_KATEGORIEN = ["Allgemein", "Instagram"];
+const BUCH_PHASEN = ["Idee", "Schreiben", "Überarbeiten", "Lektorat", "Cover & Satz", "Veröffentlicht"];
+// [Schritt, Tage bis zum naechsten]
+const KOOP_SCHRITTE = [["Blogger anfragen", 7], ["Leseexemplar schicken", 28], ["Nach Rezension fragen", 14]];
+
+function autorinAuffuellen(d) {
+  const a = d && typeof d === "object" ? d : {};
+  for (const k of AUTORIN_LISTEN) if (!Array.isArray(a[k])) a[k] = [];
+  if (!Array.isArray(a.kategorien)) a.kategorien = [];
+  return a;
+}
+async function autorinLaden() {
+  try { autorin = autorinAuffuellen(await idbLies("autorin")); autorinFehler = ""; }
+  catch (f) { autorinFehler = String((f && f.message) || f); }   // nie mit leerem Stand ueberschreiben
+}
+async function autorinSpeichern() {
+  autorin.geaendert = lokalIso();
+  try { await idbSchreib("autorin", autorin); }
+  catch (_) { banner("⚠ Nicht gespeichert — bitte noch einmal versuchen."); }
+}
+function autOffen(x) { return (x.todos || []).filter((t) => !t.fertig).length; }
+function autTermin(iso) { return iso ? deDatum(iso) : "ohne Termin"; }
+function nachTermin(a, b) {
+  return String(a.termin || "9999").localeCompare(String(b.termin || "9999")) || nameVgl(a.titel || "", b.titel || "");
+}
+function koopFaellig(k) { return !k.archiv && ampel(k.termin, heuteNull()).klasse === "rot"; }
+// Einen Schritt weiter; nach dem letzten wandert die Kooperation ins Archiv.
+function koopWeiter(k, heute) {
+  (k.verlauf = k.verlauf || []).push({ schritt: k.schritt, datum: heute });
+  const tage = KOOP_SCHRITTE[k.schritt][1];
+  k.schritt++;
+  if (k.schritt >= KOOP_SCHRITTE.length) { k.archiv = true; k.termin = ""; }
+  else k.termin = isoInTagen(tage);
+}
+
+function autKarte(pille, rechts, titel, kontext, ziel, rot) {
+  const k = el("div", "karte block zugang tippbar" + (rot ? " ampel-rot" : ""));
   const kopf = el("div", "kopf");
-  kopf.append(el("span", "pill", "Reihe"), el("span", "badge", "2"));
-  block.append(kopf, el("div", "titel", "Fehlerreihe"),
-    el("div", "kontext", "Anfängerfehler, Denkfehler"),
-    el("div", "fuss", "Platzhalter — Inhalt folgt"));
-  const karten = el("div", "karten");
-  karten.append(block);
-  c.append(karten);
+  kopf.append(el("span", "pill", pille), el("span", null, rechts || ""));
+  k.append(kopf, el("div", "titel", titel), el("div", "kontext", kontext));
+  k.onclick = ziel;
+  return k;
+}
+function autKnopf(text, tun, haupt) {
+  const b = el("button", "chip" + (haupt ? " haupt" : ""), text);
+  b.onclick = tun;
+  return b;
+}
+
+// Ein Formular fuer alle vier Bereiche. felder: [Schluessel, Beschriftung, Art, Auswahl].
+function autFormular(titel, felder, objekt, fertig, loeschen) {
+  const wrap = el("div");
+  const lesen = felder.map(([key, label, art, auswahl]) => {
+    const i = el(art === "wahl" ? "select" : art === "text" ? "textarea" : "input",
+      art === "text" ? "suche" : "feld");
+    if (art === "wahl") for (const [w, t] of auswahl) i.append(new Option(t, w));
+    if (art === "datum") i.type = "date";
+    i.setAttribute("aria-label", label);
+    i.value = objekt[key] == null ? "" : String(objekt[key]);
+    if (art === "wahl" && i.selectedIndex < 0) i.selectedIndex = 0;
+    wrap.append(el("div", "stand", label), i);
+    return () => [key, i.value.trim()];
+  });
+  const z = el("div", "chips");
+  z.append(autKnopf("✓ Speichern", () => {
+    const w = Object.fromEntries(lesen.map((l) => l()));
+    if (!w[felder[0][0]]) { banner(felder[0][1] + " fehlt."); return; }
+    Object.assign(objekt, w);
+    fertig();
+    autorinSpeichern();
+    listeVeraltet = true;
+    history.back();
+  }, true));
+  if (loeschen) z.append(autKnopf("🗑 Löschen", () => {
+    if (!confirm(`„${objekt[felder[0][0]]}“ endgültig löschen?`)) return;
+    loeschen();
+    autorinSpeichern();
+    listeVeraltet = true;
+    history.back();
+  }));
+  wrap.append(z);
+  sheetOeffnen(titel, wrap);
+}
+function autEintrag(liste, titel, felder, objekt, neu) {
+  autFormular(titel, felder, objekt, () => { if (neu) autorin[liste].push(objekt); },
+    neu ? null : () => { autorin[liste].splice(autorin[liste].indexOf(objekt), 1); });
+}
+
+function renderAutorin(teil) {
+  const c = document.getElementById("inhalt");
+  c.innerHTML = "";
+  kopfzeile({ projekte: "Buchprojekte", marketing: "Marketing", blogger: "Buchblogger",
+              koops: "Blogger-Kooperationen" }[teil] || "Autorin", true);
+  if (!autorin) {
+    c.append(el("div", "leerzustand", autorinFehler
+      ? "Die Autorin-Daten ließen sich nicht laden: " + autorinFehler : "Autorin-Daten werden geladen …"));
+    if (!autorinFehler) autorinLaden().then(render);
+    return;
+  }
+  if (teil === "projekte") return autProjekte(c, "buecher");
+  if (teil === "marketing") return autProjekte(c, "marketing");
+  if (teil === "blogger") return autBlogger(c);
+  if (teil === "koops") return autKoops(c);
+  const aktiv = (l) => autorin[l].filter((x) => !x.archiv);
+  const offen = (l) => aktiv(l).reduce((s, x) => s + autOffen(x), 0);
+  const faellig = autorin.koops.filter(koopFaellig).length;
+  const geh = (z) => () => { location.hash = "#/buecher/" + z; };
+  c.append(
+    autKarte("Bücher", String(aktiv("buecher").length), "Buchprojekte",
+      `${aktiv("buecher").length} aktiv · ${offen("buecher")} offene Punkte`, geh("projekte")),
+    autKarte("Marketing", String(aktiv("marketing").length), "Marketing",
+      `${aktiv("marketing").length} Projekte · ${offen("marketing")} offene Punkte`, geh("marketing")),
+    autKarte("Bewertung", String(autorin.blogger.length), "Buchblogger",
+      `${autorin.blogger.length} Blogger · ${autorin.blogger.filter((b) => !b.rating).length} ohne Bewertung`, geh("blogger")),
+    autKarte("Wiedervorlage", String(faellig), "Blogger-Kooperationen",
+      `${aktiv("koops").length} laufend · ${faellig} fällig`, geh("koops"), faellig > 0));
+}
+
+// Buchprojekte und Marketing: gleiche Liste, gleiches Blatt.
+const autFilter = { archiv: false, kategorie: "", suche: "", rating: "" };
+function autKategorien() {
+  return [...new Set([...autorin.buecher.filter((b) => !b.archiv).map((b) => b.titel),
+    ...AUTORIN_KATEGORIEN, ...autorin.kategorien, ...autorin.marketing.map((m) => m.kategorie)])].filter(Boolean);
+}
+function autProjektFelder(art) {
+  return art === "buecher"
+    ? [["titel", "Buchtitel"], ["phase", "Phase", "wahl", BUCH_PHASEN.map((p) => [p, p])], ["termin", "Termin", "datum"]]
+    : [["titel", "Projekt"], ["kategorie", "Kategorie", "wahl", autKategorien().map((k) => [k, k])], ["termin", "Termin", "datum"]];
+}
+function autProjekte(c, art) {
+  const buch = art === "buecher";
+  const z = el("div", "chips");
+  z.append(autKnopf(buch ? "＋ Buchprojekt" : "＋ Projekt", () => autEintrag(art, buch ? "Neues Buchprojekt" : "Neues Projekt",
+    autProjektFelder(art), { id: wpId(), todos: [], archiv: false }, true), true));
+  if (!buch) z.append(autKnopf("＋ Kategorie", () => {
+    const o = { name: "" };
+    autFormular("Neue Kategorie", [["name", "Name"]], o, () => {
+      if (!autKategorien().includes(o.name)) autorin.kategorien.push(o.name);
+    });
+  }));
+  z.append(autKnopf(autFilter.archiv ? "← Aktive" : "Archiv", () => { autFilter.archiv = !autFilter.archiv; render(); }));
+  c.append(z);
+  if (!buch) {
+    const f = chipFilter(autKategorien().map((k) => [k, k]), autFilter.kategorie,
+      (w) => { autFilter.kategorie = w; }, render);
+    f.className += " umbruch";
+    c.append(f);
+  }
+  const liste = autorin[art].filter((x) => Boolean(x.archiv) === autFilter.archiv &&
+    (buch || !autFilter.kategorie || x.kategorie === autFilter.kategorie)).sort(nachTermin);
+  if (!liste.length) c.append(el("div", "leerzustand", autFilter.archiv ? "Das Archiv ist leer." : "Noch nichts angelegt."));
+  for (const x of liste) c.append(autKarte(buch ? x.phase : x.kategorie, `${autOffen(x)} offen`, x.titel,
+    `${autTermin(x.termin)} · ${x.todos.length - autOffen(x)} von ${x.todos.length} erledigt`,
+    () => sheetAutProjekt(art, x), Boolean(x.termin && !x.archiv && ampel(x.termin, heuteNull()).tage < 0)));
+}
+
+function sheetAutProjekt(art, x) {
+  const wrap = el("div");
+  bau();
+  sheetOeffnen(x.titel, wrap);
+  function geaendert() { listeVeraltet = true; autorinSpeichern(); bau(); }
+  function bau() {
+    wrap.innerHTML = "";
+    wrap.append(el("div", "stand", `${x.phase || x.kategorie} · ${autTermin(x.termin)}`));
+    for (const t of x.todos) {
+      const z = el("div", "wp-zeile" + (t.fertig ? " aut-fertig" : ""));
+      const h = el("button", "wp-haken", t.fertig ? "☑" : "☐");
+      h.setAttribute("aria-label", `${t.text} ${t.fertig ? "wieder öffnen" : "abhaken"}`);
+      h.onclick = () => { t.fertig = !t.fertig; geaendert(); };
+      const weg = el("button", "wp-haken", "✕");
+      weg.setAttribute("aria-label", t.text + " entfernen");
+      weg.onclick = () => { if (confirm(`„${t.text}“ entfernen?`)) { x.todos.splice(x.todos.indexOf(t), 1); geaendert(); } };
+      z.append(h, el("span", "aut-text", t.text + (t.termin ? ` · ${deDatum(t.termin)}` : "")), weg);
+      wrap.append(z);
+    }
+    const text = el("input", "feld"), termin = el("input", "feld");
+    text.placeholder = "Neuer Punkt";
+    text.setAttribute("aria-label", "Neuer Punkt");
+    termin.type = "date";
+    termin.setAttribute("aria-label", "Termin des Punkts (optional)");
+    const plus = el("div", "chips");
+    plus.append(autKnopf("＋ Punkt", () => {
+      if (!text.value.trim()) { banner("Bitte einen Text eintragen."); return; }
+      x.todos.push({ id: wpId(), text: text.value.trim(), termin: termin.value, fertig: false });
+      geaendert();
+    }));
+    wrap.append(el("div", "stand", "Punkt hinzufügen"), text, termin, plus);
+    if (art === "buecher") {
+      const mk = autorin.marketing.filter((m) => !m.archiv && m.kategorie === x.titel);
+      if (mk.length) wrap.append(el("div", "stand", "Marketing zu diesem Buch"));
+      for (const m of mk) wrap.append(el("div", "kontext", `${m.titel} · ${autTermin(m.termin)} · ${autOffen(m)} offen`));
+    }
+    const z = el("div", "chips");
+    z.append(autKnopf(x.archiv ? "↺ Aus dem Archiv holen" : "✓ Abschließen → Archiv", () => {
+      if (!x.archiv && autOffen(x) && !confirm(`Noch ${autOffen(x)} Punkte offen. Trotzdem abschließen?`)) return;
+      x.archiv = !x.archiv;
+      listeVeraltet = true;
+      autorinSpeichern();
+      history.back();
+    }, true), autKnopf("✎ Bearbeiten", () => {
+      const alt = x.titel;
+      autFormular("Bearbeiten", autProjektFelder(art), x, () => {
+        // Der Buchtitel ist zugleich Kategorie im Marketing: mitziehen.
+        if (art === "buecher") for (const mk of autorin.marketing) if (mk.kategorie === alt) mk.kategorie = x.titel;
+      }, () => { autorin[art].splice(autorin[art].indexOf(x), 1); });
+    }));
+    wrap.append(z);
+  }
+}
+
+const BLOGGER_FELDER = [["name", "Name"], ["kanal", "Kanal (Link oder @Name)"], ["genre", "Genre"],
+  ["follower", "Follower"], ["sterne", "Wie gut passt es?", "wahl", [["", "—"], ...[1, 2, 3, 4, 5].map((n) => [String(n), "⭐".repeat(n)])]],
+  ["rating", "Rating", "wahl", [["", "noch keins"], ["A", "A"], ["B", "B"], ["C", "C"]]], ["notizen", "Notizen", "text"]];
+function autBlogger(c) {
+  const suche = el("input", "suche");
+  suche.type = "search";
+  suche.placeholder = "Suchen (Name, Genre …)";
+  suche.value = autFilter.suche;
+  const z = el("div", "chips");
+  z.append(autKnopf("＋ Blogger", () => autEintrag("blogger", "Neuer Blogger", BLOGGER_FELDER, { id: wpId() }, true), true));
+  const f = chipFilter([["A", "A"], ["B", "B"], ["C", "C"], ["ohne", "Ohne Rating"]], autFilter.rating,
+    (w) => { autFilter.rating = w; }, zeichnen);
+  const rumpf = el("div");
+  suche.oninput = () => { autFilter.suche = suche.value; zeichnen(); };
+  c.append(suche, z, f, rumpf);
+  zeichnen();
+  function zeichnen() {
+    rumpf.innerHTML = "";
+    const s = autFilter.suche.trim().toLowerCase();
+    const liste = autorin.blogger.filter((b) => (!autFilter.rating || (b.rating || "ohne") === autFilter.rating) &&
+      [b.name, b.genre, b.kanal, b.notizen].join(" ").toLowerCase().includes(s)).sort((a, b) => nameVgl(a.name, b.name));
+    if (!liste.length) rumpf.append(el("div", "leerzustand", "Kein Blogger gefunden."));
+    for (const b of liste) {
+      const k = autKarte(b.genre || "ohne Genre", b.rating ? "Rating " + b.rating : "ohne Rating", b.name,
+        [b.kanal, b.follower && b.follower + " Follower", b.sterne && "⭐".repeat(Number(b.sterne))].filter(Boolean).join(" · "),
+        () => sheetAutBlogger(b));
+      rumpf.append(k);
+    }
+  }
+}
+function sheetAutBlogger(b) {
+  const wrap = el("div");
+  for (const [key, label] of BLOGGER_FELDER.slice(1)) if (b[key]) wrap.append(el("div", "stand", label), el("div", null,
+    key === "sterne" ? "⭐".repeat(Number(b[key])) : b[key]));
+  const laufend = autorin.koops.some((k) => k.blogger === b.id && !k.archiv);
+  const z = el("div", "chips");
+  const start = autKnopf("＋ Kooperation starten", () => {
+    const buecher = autorin.buecher.filter((x) => !x.archiv);
+    if (!buecher.length) { banner("Erst ein Buchprojekt anlegen."); return; }
+    autEintrag("koops", "Kooperation mit " + b.name, [["buch", "Welches Buch?", "wahl", buecher.map((x) => [x.id, x.titel])],
+      ["termin", "Anfragen am", "datum"]], { id: wpId(), blogger: b.id, schritt: 0, termin: isoInTagen(0), archiv: false }, true);
+  }, true);
+  start.disabled = laufend;
+  z.append(start, autKnopf("✎ Bearbeiten", () => autFormular("Bearbeiten", BLOGGER_FELDER, b, () => {},
+    autorin.koops.some((k) => k.blogger === b.id) ? null : () => { autorin.blogger.splice(autorin.blogger.indexOf(b), 1); })));
+  wrap.append(z);
+  if (laufend) wrap.append(el("div", "kontext", "Mit diesem Blogger läuft schon eine Kooperation."));
+  sheetOeffnen(b.name, wrap);
+}
+
+function autKoops(c) {
+  c.append(el("div", "chips"));
+  c.lastChild.append(autKnopf(autFilter.archiv ? "← Laufende" : "Archiv", () => { autFilter.archiv = !autFilter.archiv; render(); }));
+  const liste = autorin.koops.filter((k) => Boolean(k.archiv) === autFilter.archiv).sort(nachTermin);
+  if (!liste.length) c.append(el("div", "leerzustand", autFilter.archiv ? "Das Archiv ist leer."
+    : "Noch keine Kooperation. Du startest sie bei einem Buchblogger."));
+  for (const k of liste) {
+    const b = autorin.blogger.find((x) => x.id === k.blogger), buch = autorin.buecher.find((x) => x.id === k.buch);
+    const a = ampel(k.termin, heuteNull());
+    const titel = b ? b.name : "Blogger gelöscht";
+    const karte = autKarte(buch ? buch.titel : "Buch gelöscht", k.archiv ? "fertig" : `Schritt ${k.schritt + 1} von ${KOOP_SCHRITTE.length}`,
+      titel, k.archiv ? "Abgeschlossen" : `${KOOP_SCHRITTE[k.schritt][0]} · ${k.termin ? deDatum(k.termin) + " — " : ""}${a.text}`,
+      () => sheetAutKoop(k, titel));
+    if (!k.archiv) karte.classList.add("ampel-" + a.klasse);
+    c.append(karte);
+  }
+}
+function sheetAutKoop(k, titel) {
+  const wrap = el("div");
+  KOOP_SCHRITTE.forEach(([name], i) => {
+    const v = (k.verlauf || []).find((x) => x.schritt === i);
+    wrap.append(el("div", "stand", `${v ? "☑" : i === k.schritt ? "▶" : "☐"} ${name}${v ? " · " + v.datum : ""}`));
+  });
+  const ende = () => { listeVeraltet = true; autorinSpeichern(); history.back(); };
+  const z = el("div", "chips");
+  if (!k.archiv) {
+    const termin = el("input", "feld");
+    termin.type = "date";
+    termin.value = k.termin;
+    termin.setAttribute("aria-label", "Nächster Termin");
+    wrap.append(el("div", "stand", "Nächster Termin"), termin);
+    z.append(autKnopf("✓ " + KOOP_SCHRITTE[k.schritt][0], () => { koopWeiter(k, deDatum(isoInTagen(0))); ende(); }, true),
+      autKnopf("Termin speichern", () => { k.termin = termin.value; ende(); }),
+      autKnopf("Beenden → Archiv", () => { if (confirm("Kooperation beenden?")) { k.archiv = true; ende(); } }));
+  } else z.append(autKnopf("🗑 Löschen", () => {
+    if (!confirm("Diese Kooperation endgültig löschen?")) return;
+    autorin.koops.splice(autorin.koops.indexOf(k), 1);
+    ende();
+  }));
+  z.className += " umbruch";
+  wrap.append(z);
+  sheetOeffnen(titel, wrap);
 }
 
 function renderFehler() {
@@ -10986,7 +11630,7 @@ function renderFehler() {
 // diese Liste mit den Routen in render(); eine vergessene Ansicht macht den
 // Test rot, statt sich erst beim Tippen zu zeigen.
 const UGC_UNTER = ["#/pitchliste", "#/brandrating", "#/kundenauftraege", "#/kundenpflege",
-                   "#/nutzungsrechte", "#/scanner"];
+                   "#/nutzungsrechte", "#/scanner", "#/preise"];
 
 function render() {
   sheetEntfernen(); // beim Ansichtswechsel darf kein Sheet haengenbleiben
@@ -10997,6 +11641,10 @@ function render() {
   // v228: der Wochenplan braucht nur den Datenstand, nicht den Snapshot -
   // deshalb VOR der !snap-Sperre (sonst Fehlerbild auf frischem Geraet).
   if (location.hash === "#/wochenplan") { renderWochenplan(); return; }
+  // Autorin hat eine eigene Datenbank und braucht keinen Snapshot.
+  if (location.hash === "#/buecher" || location.hash.startsWith("#/buecher/")) {
+    renderAutorin(location.hash.slice(10)); return;
+  }
   if (!snap) {
     // Ohne Daten muss das Hauptmenue erreichbar bleiben, sonst kommt man
     // nie an die OneDrive-Anmeldung (Henne-Ei auf frischem Geraet).
@@ -11020,8 +11668,8 @@ function render() {
     renderBrandrating();
   } else if (h === "#/scanner") {
     renderScanner();
-  } else if (h === "#/buecher") {
-    renderBuecher();
+  } else if (h === "#/preise") {
+    renderPreise();
   } else {
     renderHauptmenu();
   }
@@ -18573,6 +19221,7 @@ document.getElementById("zurueck").onclick = () => {
   // render() im Gleichschritt.
   const h = location.hash;
   location.hash =
+    h.startsWith("#/buecher/") ? "#/buecher" :
     h.startsWith("#/ugc/") || UGC_UNTER.indexOf(h) >= 0 ? "#/ugc" : "#/";
 };
 window.addEventListener("hashchange", render);

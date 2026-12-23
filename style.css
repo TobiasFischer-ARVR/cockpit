@@ -336,6 +336,7 @@ main {
    nichts, nach .datum/.feld (0/10px) kommt der fehlende Abstand dazu.
    Zwei Knopfzeilen untereinander bleiben eng. */
 :not(.chips) + .chips { margin-top: 12px; }
+.chips.wp-zieltage { flex-wrap: wrap; overflow-x: visible; }
 .feld[hidden] { display: none; }
 /* Auswahl untereinander statt waagerecht (Andrea 23.12.) */
 .chips.untereinander { flex-direction: column; overflow-x: visible; }
@@ -985,4 +986,46 @@ span.wp-ab-name { padding: 8px 4px; font-weight: 600; }
   opacity: .85; transform: scale(1.03);
   box-shadow: 0 0 0 2px var(--akzent-rand), 12px 14px 26px rgba(0,0,0,.55);
   position: relative; z-index: 2;
+}
+
+/* Preiskalkulation und Autorin (Andrea 23.12.) */
+.preis-zeile { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.preis-zeile > span { flex: 1; }
+.preis-zeile > .chip { min-width: 44px; font-size: 18px; }
+.preis-zeile > button + b { min-width: 24px; text-align: center; }
+.preis-summe { border-top: 1px solid var(--rand); font-size: 18px; font-weight: 700; }
+.chips.umbruch { flex-wrap: wrap; overflow-x: visible; }
+.aut-text { flex: 1; align-self: center; }
+.aut-fertig .aut-text { color: var(--text-leise); text-decoration: line-through; }
+
+/* Preisliste und Angebot: nur im Druck sichtbar, Aussehen der Homepage */
+@font-face { font-family: Satisfy; src: url("angebot/satisfy.woff2"); }
+@font-face { font-family: Montserrat; font-weight: 100 900; src: url("angebot/montserrat.woff2"); }
+#druck { display: none; }
+@page { size: A4; margin: 0; }
+@media print {
+  body:has(#druck) > :not(#druck) { display: none !important; }
+  body:has(#druck) { margin: 0; padding: 0; background: #dde6ef; }
+  #druck { display: flex; flex-direction: column; box-sizing: border-box; width: 210mm; height: 296mm;
+    padding: 12mm 14mm 9mm; background: #dde6ef; color: #1b2b44; font: 400 11pt/1.5 Montserrat, sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #druck p { margin: 0; }
+  #druck h3 { font: 800 26pt/1.15 Montserrat, sans-serif; margin: 7mm 0 5mm; }
+  #druck h3 span { font: 400 30pt Satisfy, cursive; color: #1f3a63; }
+  #druck h4 { font: 700 10pt Montserrat, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #1f3a63; margin: 7mm 0 2mm; }
+  #druck table { width: 100%; border-collapse: collapse; }
+  #druck td { padding: 2mm 0; border-bottom: 1px solid rgba(45,82,136,.26); }
+  #druck td:last-child { text-align: right; font-weight: 700; }
+  #druck .druck-summe td { font-size: 16pt; font-weight: 800; border: 0; padding-top: 4mm; }
+  .druck-kopf { display: flex; justify-content: space-between; align-items: center; }
+  .druck-kopf img { height: 22mm; }
+  .druck-entwurf { border: 2px solid #b4505c; color: #b4505c; font-weight: 800; letter-spacing: .12em; padding: 1mm 4mm; border-radius: 6px; }
+  .druck-pakete { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+  .druck-pakete > div { background: rgba(255,255,255,.65); border: 1px solid rgba(45,82,136,.26); border-radius: 14px; padding: 4mm; font-size: 9.5pt; }
+  .druck-pakete > .druck-tipp { background: #1f3a63; color: #fff; }
+  .druck-pakete em { font: 400 20pt Satisfy, cursive; display: block; }
+  .druck-pakete b { font-size: 22pt; display: block; }
+  .druck-pakete small { display: block; font-weight: 700; margin-bottom: 1mm; }
+  .druck-zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 9mm; font-size: 10pt; }
+  .druck-fuss { margin-top: auto; display: flex; justify-content: space-between; border-top: 1px solid rgba(45,82,136,.3); padding-top: 3mm; font-size: 10pt; font-weight: 600; }
 }

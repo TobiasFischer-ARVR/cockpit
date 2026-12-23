@@ -18,7 +18,9 @@
   window.OD = {
     bereit: () => false, fehler: () => "Demo ohne OneDrive", konto: () => null,
     anmelden: () => {}, abmelden: () => {}, token: async () => null,
-    graphLeise: async () => null, graphPutLeise: async () => false, graphRoh: async () => null,
+    graphLeise: async () => null,
+    // Tut so, als haette OneDrive gespeichert, sonst warnt die App bei jedem Tippen.
+    graphPutLeise: async () => true, graphRoh: async () => null,
     graph: async () => { throw new Error("Demo ohne OneDrive"); },
   };
 
@@ -62,7 +64,39 @@
       brandrating: { status: events.length ? "Kontaktiert" : "Neu", kategorie,
         brandfit: "⭐⭐⭐", begeisterung: "❤️❤️❤️", erfolgschance: "⭐⭐⭐",
         rating, brandbook: p ? "✔️" : "", notizen: "", ...mehr },
-    })),
+    })).concat({ name: "Beispiel Kaffeerösterei", quelle: "", gruppe: "A", kerninfos: {}, events: [pitch(40)],
+      pitchliste: { rating: "A", kategorie: "Food", status: "", letzter_kontakt: vor(40), naechste_aktion: "",
+        datum_naechste_aktion: "", zaehler: "0", kooperation: "" },
+      brandrating: { status: "Kontaktiert", kategorie: "Food", brandfit: "⭐⭐⭐⭐", begeisterung: "❤️❤️❤️❤️",
+        erfolgschance: "⭐⭐⭐⭐", rating: "A", brandbook: "✔️", notizen: "" },
+      kundenauftrag: { kennung: 1, seit: vor(8), prio: 1, checkliste: [], status: "bestaetigt" } }),
+    wochenplan: { wochen: { [montag(0)]: woche(true), [montag(7)]: woche(false) } },
+  });
+  const montag = (plus) => { const d = new Date(); return iso(plus - (d.getDay() + 6) % 7); };
+  const punkt = (id, text, unter) => ({ id, text, zustand: "offen",
+    unter: (unter || []).map((t, i) => ({ id: id + "u" + i, text: t, zustand: "offen" })) });
+  const woche = (voll) => ({ ziele: [], prio: [], notizen: "",
+    liegen: voll ? [punkt("l1", "UGC: Rechnung vorbereiten")] : [],
+    tage: [0, 1, 2, 3, 4, 5, 6].map((i) => ({ frei: i === 5, aufgaben: !voll ? []
+      : i === 0 ? [punkt("a1", "UGC: Follow Ups versenden")]
+      : i === 2 ? [punkt("a2", "ARK: Instagram planen", ["Bilder aussuchen", "Texte schreiben"])] : [] })) });
+  const todo = (text, fertig, tage) => ({ id: text, text, fertig, termin: tage ? iso(tage) : "" });
+  const autorinDaten = () => ({ kategorien: [],
+    buecher: [
+      { id: "b1", titel: "Buchtitel A", phase: "Lektorat", termin: iso(80), archiv: false, todos: [
+        todo("Manuskript fertig", true), todo("Testleser einladen", true),
+        todo("Lektorat durchgehen", false, 20), todo("Cover freigeben", false, 40)] },
+      { id: "b2", titel: "Buchtitel B", phase: "Schreiben", termin: "", archiv: false, todos: [todo("Kapitel 5 schreiben", false)] },
+      { id: "b3", titel: "Buchtitel C", phase: "Veröffentlicht", termin: "", archiv: true, todos: [todo("E-Book hochladen", true)] }],
+    marketing: [
+      { id: "m1", titel: "Cover-Enthüllung", kategorie: "Buchtitel A", termin: iso(45), archiv: false, todos: [todo("Reel drehen", false), todo("Text schreiben", false)] },
+      { id: "m2", titel: "Newsletter aufsetzen", kategorie: "Allgemein", termin: "", archiv: false, todos: [todo("Anbieter wählen", false)] }],
+    blogger: [
+      { id: "g1", name: "Beispiel Leseecke", kanal: "@beispiel_leseecke", genre: "Fantasy", follower: "4.200", sterne: "5", rating: "A", notizen: "" },
+      { id: "g2", name: "Muster Buchregal", kanal: "@muster_buchregal", genre: "Romance", follower: "1.100", sterne: "3", rating: "B", notizen: "" },
+      { id: "g3", name: "Probe Seitenweise", kanal: "@probe_seitenweise", genre: "Fantasy", follower: "800", sterne: "", rating: "", notizen: "" }],
+    koops: [
+      { id: "k1", blogger: "g1", buch: "b1", schritt: 1, termin: iso(-1), archiv: false, verlauf: [{ schritt: 0, datum: vor(8) }] }],
   });
 
   const speicher = (tun) => new Promise((ok, nein) => {
@@ -87,7 +121,7 @@
     "border-radius:8px;background:none;color:inherit;font:inherit;cursor:pointer";
   neu.onclick = async () => {
     if (!confirm("Alle Demo-Änderungen verwerfen?")) return;
-    await speicher((kv) => { kv.clear(); kv.put(daten(), "datenstand"); });
+    await speicher((kv) => { kv.clear(); kv.put(daten(), "datenstand"); kv.put(autorinDaten(), "autorin"); });
     location.reload();
   };
   band.append("DEMO · nur erfundene Daten", neu);
@@ -95,7 +129,7 @@
 
   speicher((kv) => {
     const r = kv.get("datenstand");
-    r.onsuccess = () => { if (!r.result) kv.put(daten(), "datenstand"); };
+    r.onsuccess = () => { if (r.result) return; kv.put(daten(), "datenstand"); kv.put(autorinDaten(), "autorin"); };
   }).then(() => {
     const s = document.createElement("script");
     s.src = "app.js";
