@@ -998,8 +998,24 @@ span.wp-ab-name { padding: 8px 4px; font-weight: 600; }
 .preis-gruppe { border: 1px solid var(--rand); border-left: 4px solid var(--akzent, #4f7fe0); border-radius: 14px;
   padding: 12px 14px; margin-bottom: 18px; }
 .preis-gruppe > .abschnitt { margin-top: 0; }
-.preis-fest { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; gap: 12px;
-  margin: 0 -16px 14px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--panel-hoch); border-top: 1px solid var(--rand); }
+/* Startseite Heute: Kennzahlen klein, Verlauf und Quote erst nach dem Antippen */
+.heute-kopf { display: flex; align-items: center; justify-content: space-between; }
+.kacheln.klein { grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 16px; }
+.kacheln.klein .kachel { padding: 8px 10px; min-width: 0; display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.kacheln.klein .titel { text-transform: none; letter-spacing: 0; margin: 0; line-height: 1.25; }
+.kacheln.klein .wert { font-size: 22px; line-height: 1.2; }
+.kacheln.klein :is(svg, .quote, .unter) { display: none; }
+
+/* Leiste unten (23.12.): hoechstens fuenf Ziele, in Daumenreichweite */
+body { --leiste: calc(58px + env(safe-area-inset-bottom, 0px)); padding-bottom: var(--leiste); }
+#leiste { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: var(--leiste); display: flex;
+  padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--panel); border-top: 1px solid var(--rand); }
+#leiste a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  color: var(--text-leise); font-size: 12px; text-decoration: none; }
+#leiste i { font-style: normal; font-size: 19px; line-height: 1; }
+#leiste a[aria-current] { color: var(--link); font-weight: 600; box-shadow: inset 0 2px var(--link); }
+.preis-fest { position: sticky; bottom: var(--leiste); z-index: 4; display: flex; align-items: center; gap: 12px;
+  margin: 0 -16px 14px; padding: 10px 16px; background: var(--panel-hoch); border-top: 1px solid var(--rand); }
 .preis-fest > div { flex: 1; }
 .preis-fest span { display: block; font-size: 12px; color: var(--text-leise); }
 .preis-fest b { font-size: 20px; }

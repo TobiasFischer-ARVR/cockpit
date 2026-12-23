@@ -1,5 +1,6 @@
 // Cockpit-PWA: Hash-Routing ueber vier Ansichten + Detail-Sheets.
-//   #/            Hauptmenue (neutrale Huelle - spaeter mehrere Bereiche)
+//   #/            Heute (was faellig ist)
+//   #/mehr        Hauptmenue (neutrale Huelle - spaeter mehrere Bereiche)
 //   #/ugc         UGC KPI-Dashboard: Monats-Chips, Kacheln mit Sparkline, Brand-Container
 //   #/ugc/<name>  Firmen-Karten einer Brand-Gruppe
 //   #/buecher     Autorin (Buchprojekte, Marketing, Blogger), eigene Datenbank
@@ -7934,7 +7935,7 @@ function sheetBrandrating(m) {
       }
       if (!online) {
         reiheRein(el("div", "stand",
-          "Fürs Brand-Book erst bei OneDrive anmelden (Hauptmenü)."));
+          "Fürs Brand-Book erst bei OneDrive anmelden (unten „Mehr“)."));
         return frag;
       }
       const b = el("button", "chip haupt", "📄 Brand-Book erstellen");
@@ -10574,28 +10575,113 @@ function sheetWpAnlegen(montag) {
 
 // ---------------------------------------------------------------- Ansichten
 
-function renderHauptmenu() {
-  kopfzeile("Cockpit", false);
+// Startseite "Heute" (Tobias 23.12., Demo 2): was heute dran ist. Liest nur;
+// die alte Startseite mit allen Karten liegt unter "Mehr".
+const HEUTE_MAX = 8;
+function renderHeute() {
+  kopfzeile("Heute", false);
   const c = document.getElementById("inhalt");
   c.innerHTML = "";
-  // Auch hier, nicht nur im Dashboard: wer die App oeffnet und veraltete
-  // Zahlen sieht, soll den Grund auf dem ersten Bildschirm finden.
-  const warnung = pfadWarnung();
-  if (warnung) c.append(warnung);
-  const altx = altXWarnung();   // v234 (N1): oben in der Achtung-Liste
-  if (altx) c.append(altx);
-  const wolke = wolkenWarnung();
-  if (wolke) c.append(wolke);
-  const wahl = standWahlWarnung();
-  if (wahl) c.append(wahl);
-  const ordner = ordnerWarnung();   // v181, Backlog 42
-  if (ordner) c.append(ordner);
-  const bef = bestandWarnung();
-  if (bef) c.append(bef);
-  const auftr = auftragWarnung();   // v188
-  if (auftr) c.append(auftr);
-  const ohneStatus = statusWarnung();   // v233
-  if (ohneStatus) c.append(ohneStatus);
+  startWarnungen(c);
+  // Kennzahlen kompakt (Andrea 23.12.): erste Seite des Dashboards, gleicher Zeitraum.
+  if (snap) {
+    const z = zeitraum();
+    const kopf = el("div", "heute-kopf");
+    const mehr = el("button", "chip", "Alle ›");
+    mehr.setAttribute("aria-label", "Alle Kennzahlen");
+    mehr.onclick = () => { location.hash = "#/ugc"; };
+    kopf.append(el("div", "abschnitt", "Kennzahlen · " + z.label), mehr);
+    const reihe = el("div", "kacheln klein");
+    for (const k of KACHEL_SEITEN[0]) reihe.append(kpiKachel(z.gesamt, k));
+    c.append(kopf, reihe);
+  }
+  const alle = pitchlisteAktuell().map((p) => ({ ...p, ...ampel(p.datum_naechste_aktion, heuteNull()) }))
+    .filter((p) => p.tage !== null).sort((a, b) => a.tage - b.tage || nameVgl(a.name, b.name));
+  const faellig = alle.filter((p) => p.tage <= 0);
+  c.append(el("div", "abschnitt", `Pitchen · ${faellig.length} fällig`));
+  if (faellig.length) {
+    const karten = el("div", "karten");
+    for (const p of faellig.slice(0, HEUTE_MAX)) karten.append(heuteKarte(p));
+    c.append(karten);
+  } else {
+    c.append(el("div", "leerzustand kompakt", "Heute ist nichts fällig." + (alle.length
+      ? ` Als Nächstes: ${alle[0].name} am ${deDatum(alle[0].datum_naechste_aktion)}.` : "")));
+  }
+  if (faellig.length > HEUTE_MAX) {
+    const z = el("div", "chips");
+    const b = el("button", "chip", `Alle ${faellig.length} in der Pitchliste`);
+    b.onclick = () => { location.hash = "#/pitchliste"; };
+    z.append(b);
+    c.append(z);
+  }
+
+  const montag = wpHeuteMontag();
+  const wp = wpDaten(datenstand), w = wp.wochen[montag];
+  c.append(el("div", "abschnitt", "Wochenplan"));
+  if (!w) {
+    const z = el("div", "chips");
+    const an = el("button", "chip", "＋ Woche anlegen");
+    an.onclick = () => sheetWpAnlegen(montag);
+    z.append(an);
+    c.append(el("div", "leerzustand kompakt", "Diese Woche ist noch nicht angelegt."), z);
+    return;
+  }
+  const an = (id) => wp.abschnitte.some((a) => !a.aus && (a.id === id || a.art === id));
+  const tag = (new Date().getDay() + 6) % 7;
+  const plan = el("div", "karten wp-liste");
+  if (an("tage")) plan.append(wpBlock("Heute · " + WP_TAGE[tag], montag, w.tage[tag].aufgaben, { art: "tag", tag },
+    w.tage[tag].frei ? el("span", "pill wp-frei", "FREI") : null, 0));
+  const liegen = wpOrtListe(w, { art: "liegen" }) || [];
+  const ab = wp.abschnitte.find((a) => a.id === "liegen");
+  if (an("liegen") && liegen.some((a) => !a.zustand || a.zustand === "offen")) {
+    plan.append(wpBlock(ab.name, montag, liegen, { art: "liegen" }, null, ab.max));
+  }
+  c.append(plan);
+}
+// Follow-ups lassen sich direkt abhaken. Pitch (Herkunft) und eigener Schritt (was
+// folgt?) brauchen Angaben, dafuer oeffnet die Karte das Blatt der Marke.
+function heuteKarte(p) {
+  const karte = pitchKarte(p);
+  const m = markeZuName(p.name);
+  const s = m && naechsterSchritt(p.naechste_aktion, fuSeitPitch(m));
+  if (!s || s.typ !== "FollowUp" || kadenzStill(m)) return karte;
+  const standard = (m.intervalle || {})[s.key] || KADENZ_STD[s.key];
+  const z = el("div", "chips");
+  const ok = el("button", "chip haupt", `✓ ${s.aktion} erledigt`);
+  ok.onclick = (e) => {
+    e.stopPropagation();
+    const jetzt = markeZuName(p.name);   // frisch: der Stand kann getauscht worden sein
+    if (!jetzt || !jetzt.pitchliste || jetzt.pitchliste.naechste_aktion !== p.naechste_aktion ||
+        jetzt.pitchliste.datum_naechste_aktion !== p.datum_naechste_aktion || fuSeitPitch(jetzt) !== fuSeitPitch(m)) {
+      banner("Der Eintrag hat sich geändert — Ansicht neu geladen.");
+      render();
+      return;
+    }
+    if (!confirm(`${p.name}: ${s.aktion} als erledigt eintragen?\n` +
+        `Nächster Schritt: ${s.naechste} am ${deDatum(isoInTagen(standard))}`)) return;
+    erledigen(jetzt, s, standard, standard);
+    listeVeraltet = false;
+    render();
+  };
+  z.append(ok);
+  karte.append(z);
+  return karte;
+}
+function leisteMarkieren() {
+  const h = location.hash || "#/";
+  const da = [...document.querySelectorAll("#leiste a")];
+  const treffer = da.find((a) => a.getAttribute("href") === h) || da[da.length - 1];
+  for (const a of da) {
+    if (a === treffer) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+}
+
+function renderHauptmenu() {
+  kopfzeile("Mehr", false);
+  const c = document.getElementById("inhalt");
+  c.innerHTML = "";
+  startWarnungen(c);
 
   const ugc = el("div", "karte menue-karte" + (snap ? "" : " leer"));
   ugc.append(el("div", "titel", "UGC"),
@@ -10646,6 +10732,27 @@ function renderHauptmenu() {
   for (const id of kachelFolge(einst.kachelFolge, KACHEL_IDS)) liste.append(kacheln[id]);
   c.append(liste);
   kachelnZiehbar(liste);
+}
+
+function startWarnungen(c) {
+  // Auch hier, nicht nur im Dashboard: wer die App oeffnet und veraltete
+  // Zahlen sieht, soll den Grund auf dem ersten Bildschirm finden.
+  const warnung = pfadWarnung();
+  if (warnung) c.append(warnung);
+  const altx = altXWarnung();   // v234 (N1): oben in der Achtung-Liste
+  if (altx) c.append(altx);
+  const wolke = wolkenWarnung();
+  if (wolke) c.append(wolke);
+  const wahl = standWahlWarnung();
+  if (wahl) c.append(wahl);
+  const ordner = ordnerWarnung();   // v181, Backlog 42
+  if (ordner) c.append(ordner);
+  const bef = bestandWarnung();
+  if (bef) c.append(bef);
+  const auftr = auftragWarnung();   // v188
+  if (auftr) c.append(auftr);
+  const ohneStatus = statusWarnung();   // v233
+  if (ohneStatus) c.append(ohneStatus);
 }
 
 // Die vier Cockpit-Kacheln in Standard-Reihenfolge (Tobias 17.11.: der
@@ -12236,8 +12343,9 @@ function render() {
   if (!snap) {
     // Ohne Daten muss das Hauptmenue erreichbar bleiben, sonst kommt man
     // nie an die OneDrive-Anmeldung (Henne-Ei auf frischem Geraet).
-    if (location.hash && location.hash !== "#/") { renderFehler(); return; }
-    renderHauptmenu(); return;
+    if (location.hash && location.hash !== "#/" && location.hash !== "#/mehr") { renderFehler(); return; }
+    if (datenstand && location.hash !== "#/mehr") renderHeute(); else renderHauptmenu();
+    return;
   }
   const h = location.hash;
   if (h.startsWith("#/ugc/")) {
@@ -12258,8 +12366,10 @@ function render() {
     renderScanner();
   } else if (h === "#/preise") {
     renderPreise();
-  } else {
+  } else if (location.hash === "#/mehr" || !datenstand) {
     renderHauptmenu();
+  } else {
+    renderHeute();
   }
 }
 
@@ -19968,9 +20078,18 @@ document.getElementById("zurueck").onclick = () => {
   const h = location.hash;
   location.hash =
     h.startsWith("#/buecher/") ? "#/buecher" :
-    h.startsWith("#/ugc/") || UGC_UNTER.indexOf(h) >= 0 ? "#/ugc" : "#/";
+    h.startsWith("#/ugc/") || UGC_UNTER.indexOf(h) >= 0 ? "#/ugc" :
+    h === "#/ugc" || h === "#/buecher" ? "#/mehr" : "#/";
 };
 window.addEventListener("hashchange", render);
+window.addEventListener("hashchange", leisteMarkieren);
+leisteMarkieren();
+document.getElementById("leiste").onclick = (e) => {
+  const a = e.target.closest("a");
+  if (!a) return;
+  if (a.getAttribute("href") === "#/wochenplan") { wpAnsicht = null; wpModus = "plan"; }
+  scrollTo(0, 0);
+};
 // Nach dem (asynchronen) MSAL-Start einmal neu laden + rendern: die
 // OneDrive-Karte zeigt dann den Login-Zustand, und laden() kann jetzt
 // auch die OneDrive-Kopie des Snapshots beruecksichtigen

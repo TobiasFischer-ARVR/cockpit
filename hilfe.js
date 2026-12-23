@@ -2,11 +2,13 @@
 // Knopfnamen woertlich wie in der App (tests/test_v243_pdf_hilfe.js prueft das).
 const HILFE = [
   { bereich: "Erste Schritte", frage: "Wie melde ich mich bei OneDrive an?",
-    antwort: "Tippe auf der Startseite auf die Karte „OneDrive“ und melde dich an. Steht dort „Verbunden als“ mit deinem Namen, hat es geklappt. Tippst du dann noch einmal darauf, findest du „Abmelden“." },
+    antwort: "Tippe unten auf „Mehr“, dann auf die Karte „OneDrive“ und melde dich an. Steht dort „Verbunden als“ mit deinem Namen, hat es geklappt. Tippst du dann noch einmal darauf, findest du „Abmelden“." },
   { bereich: "Erste Schritte", frage: "Kann ich die App ohne Internet nutzen?",
     antwort: "Ohne Internet zeigt die App den zuletzt geladenen Stand. Siehst du „Nur auf diesem Gerät gesichert“, ist deine letzte Änderung noch nicht in OneDrive. Tippe dann auf die Karte und prüfe das mit Internet." },
+  { bereich: "Erste Schritte", frage: "Was zeigt mir die Startseite „Heute“?",
+    antwort: "Oben deine wichtigsten Kennzahlen. Ein Tipp auf eine Zahl zeigt den Verlauf, „Alle ›“ öffnet das ganze Dashboard. Darunter alle Marken, die heute oder schon länger fällig sind, und deine Aufgaben von heute aus dem Wochenplan. Follow ups hakst du dort direkt ab. Bei einem Pitch tippst du auf die Karte. Unten in der Leiste kommst du zu „Pitchen“, „Aufträge“ und „Plan“. Alles andere liegt unter „Mehr“." },
   { bereich: "Erste Schritte", frage: "Wie bekomme ich die neue Version?",
-    antwort: "Erscheint „Neue Version bereit“, tippe auf „Jetzt laden“. Du kannst auch selbst suchen: auf der Startseite oben „?“, dann „Version, Update und Datenstand“ und „↻ Nach Update suchen“." },
+    antwort: "Erscheint „Neue Version bereit“, tippe auf „Jetzt laden“. Du kannst auch selbst suchen: auf der Startseite „Heute“ oben „?“, dann „Version, Update und Datenstand“ und „↻ Nach Update suchen“." },
   { bereich: "Erste Schritte", frage: "Wie sichere ich meine Daten?",
     antwort: "Tippe oben auf „⚙“ und öffne den Reiter „Sicherung“. „Jetzt sichern“ speichert nach OneDrive, „Backup herunterladen“ legt eine Datei auf dein Handy. „Backup laden“ ersetzt deinen aktuellen Stand durch die gewählte Datei. Die Daten aus dem Bereich Autorin sind darin nicht enthalten." },
   { bereich: "Erste Schritte", frage: "Was heißt „In OneDrive liegt ein Stand von einem anderen Gerät“?",
