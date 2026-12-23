@@ -10888,7 +10888,7 @@ function renderUgc() {
   const preisKopf = el("div", "kopf");
   preisKopf.append(el("span", "pill", "Angebot"));
   preisK.append(preisKopf, el("div", "titel", "Preiskalkulation"),
-    el("div", "kontext", datenstand && datenstand.preise ? "Preis berechnen, Angebot als PDF"
+    el("div", "kontext", preiseEcht() ? "Preis berechnen, Angebot als PDF"
       : "Platzhalter-Preise, bitte anpassen"));
   preisK.onclick = () => { location.hash = "#/preise"; };
   c.append(preisK);
@@ -11061,6 +11061,11 @@ const PREISE_IMMER = "Idee und Skript · Dreh, Schnitt und Untertitel · eine Ru
 const PREISE_MAX_VIDEOS = 20;
 
 function preiseDaten() { return (datenstand && datenstand.preise) || PREISE_STD; }
+// Erst "Preise aendern" macht aus Platzhaltern echte Preise. Wer nur die
+// Kategorien umbaut, behaelt den Hinweis und "ENTWURF" auf dem PDF.
+function preiseEcht() {
+  return Boolean(datenstand && datenstand.preise && !datenstand.preise.platzhalter);
+}
 function euroText(cent) {
   return (cent / 100).toLocaleString("de-DE",
     { minimumFractionDigits: cent % 100 ? 2 : 0, maximumFractionDigits: 2 }) + " €";
@@ -11129,7 +11134,7 @@ function renderPreise() {
     return;
   }
   const preise = preiseDaten();
-  if (!datenstand.preise) c.append(el("div", "karte block warnung",
+  if (!preiseEcht()) c.append(el("div", "karte block warnung",
     "Das sind Platzhalter-Preise. Unter „✎ Preise ändern“ trägst du deine ein."));
   const kunde = el("input", "suche");
   kunde.placeholder = "Für welche Marke? (optional)";
@@ -11178,7 +11183,10 @@ function renderPreise() {
   aendern.onclick = sheetPreise;
   const liste = el("button", "chip", "Preisliste als PDF");
   liste.onclick = () => preislisteDrucken(preise);
-  mehr.append(aendern, liste);
+  const kategorien = el("button", "chip", "Kategorien");
+  kategorien.onclick = sheetPreisKategorien;
+  mehr.append(aendern, liste, kategorien);
+  mehr.className += " umbruch";
   c.append(ergebnis, knoepfe, mehr);
   zeichnen();
 
@@ -11222,9 +11230,9 @@ function sheetPreise() {
   for (const p of neu.pakete) cent(`${p.name}, ${p.videos} ${p.videos === 1 ? "Video" : "Videos"}`, p);
   for (const n of neu.nutzung.slice(1)) {   // 0 = eigene Kanaele, immer inklusive
     feld(n.name + " (%, leer = nach Absprache)", n.prozent === null ? "" : String(n.prozent), (t) => {
-      const w = t.trim();
-      if (w && !/^\d{1,3}$/.test(w)) return false;
-      n.prozent = w ? Number(w) : null;
+      const w = prozentLesen(t);
+      if (w === undefined) return false;
+      n.prozent = w;
       return true;
     });
   }
@@ -11239,6 +11247,7 @@ function sheetPreise() {
     const falsch = pruefen.map((p) => p()).filter(Boolean);
     if (falsch.length) { banner("Bitte prüfen: " + falsch[0]); return; }
     neu.hinweis = hinweis.value.trim();
+    delete neu.platzhalter;
     datenstand.preise = neu;
     listeVeraltet = true;
     datenstandPersistieren();
@@ -11247,6 +11256,95 @@ function sheetPreise() {
   okZ.append(ok);
   wrap.append(okZ);
   sheetOeffnen("Preise ändern", wrap);
+}
+
+// "30" -> 30, leer -> null (nach Absprache), undefined = ungueltig.
+function prozentLesen(text) {
+  const t = String(text || "").trim().replace(/\s*%$/, "");
+  return !t ? null : /^\d{1,3}$/.test(t) ? Number(t) : undefined;
+}
+// Um einen Platz verschieben; die ersten `fest` Eintraege bleiben, wo sie sind.
+function preisSchieben(liste, i, d, fest) {
+  const j = i + d;
+  if (i < fest || j < fest || i >= liste.length || j >= liste.length) return false;
+  [liste[i], liste[j]] = [liste[j], liste[i]];
+  return true;
+}
+// Eigene Nutzung und Extras (Tobias 23.12.): hinzufuegen, sortieren, loeschen.
+// Gearbeitet wird auf einer Kopie, erst "Speichern" uebernimmt sie.
+function sheetPreisKategorien() {
+  const neu = JSON.parse(JSON.stringify(preiseDaten()));
+  if (!preiseEcht()) neu.platzhalter = true;
+  const wrap = el("div");
+  const offen = [];
+  const bereich = (titel, liste, fest, wertLabel, wertText, lesen) => {
+    const rumpf = el("div");
+    const zeichnen = () => {
+      rumpf.innerHTML = "";
+      liste.forEach((x, i) => {
+        const z = el("div", "wp-zeile");
+        const knopf = (zeichen, was, aus, tun) => {
+          const b = el("button", "wp-haken", zeichen);
+          b.setAttribute("aria-label", x.name + " " + was);
+          b.disabled = aus;
+          b.onclick = () => { tun(); zeichnen(); };
+          return b;
+        };
+        z.append(el("span", "aut-text", `${x.name} · ${wertText(x)}`));
+        if (i >= fest) z.append(
+          knopf("▲", "nach oben", i <= fest, () => preisSchieben(liste, i, -1, fest)),
+          knopf("▼", "nach unten", i === liste.length - 1, () => preisSchieben(liste, i, 1, fest)),
+          knopf("✕", "löschen", false, () => liste.splice(i, 1)));
+        rumpf.append(z);
+      });
+    };
+    zeichnen();
+    const name = el("input", "feld"), wert = el("input", "feld");
+    name.placeholder = "Name";
+    name.setAttribute("aria-label", titel + ": Name");
+    wert.placeholder = wertLabel;
+    wert.setAttribute("aria-label", titel + ": " + wertLabel);
+    wert.inputMode = "decimal";
+    const mehrfach = el("input");
+    mehrfach.type = "checkbox";
+    const mz = el("label", "wp-zeile");
+    mz.append(mehrfach, el("span", "", " Kann mehrfach gewählt werden"));
+    const z = el("div", "chips");
+    z.append(autKnopf("＋ Hinzufügen", () => {
+      const n = name.value.trim();
+      if (!n) { banner("Bitte einen Namen eintragen."); return; }
+      if (liste.some((x) => x.name.toLowerCase() === n.toLowerCase())) { banner(`„${n}“ gibt es schon.`); return; }
+      const w = lesen(wert.value);
+      if (!w) { banner("Bitte prüfen: " + wertLabel); return; }
+      if (mehrfach.checked) w.menge = true;
+      liste.push({ name: n, ...w });
+      name.value = wert.value = "";
+      mehrfach.checked = false;
+      zeichnen();
+    }));
+    offen.push(() => name.value.trim() || wert.value.trim());
+    wrap.append(el("div", "abschnitt", titel), rumpf, name, wert);
+    if (!fest) wrap.append(mz);
+    wrap.append(z);
+  };
+  bereich("Nutzung", neu.nutzung, 1, "Aufschlag in % (leer = nach Absprache)",   // 1: eigene Kanaele bleiben vorn
+    (n) => (n.prozent === null ? "nach Absprache" : n.prozent ? `+${n.prozent} %` : "inklusive"),
+    (t) => { const p = prozentLesen(t); return p === undefined ? null : { prozent: p }; });
+  bereich("Extras", neu.extras, 0, "Preis in €", (x) => euroText(x.cent),
+    (t) => { const w = centLesen(t); return w === null ? null : { cent: w }; });
+  const okZ = el("div", "chips");
+  okZ.append(autKnopf("✓ Speichern", () => {
+    if (offen.some((f) => f())) { banner("Erst „＋ Hinzufügen“ tippen oder die Felder leeren."); return; }
+    datenstand.preise = neu;
+    // Die Auswahl merkt sich Plaetze in der Liste, die stimmen jetzt nicht mehr.
+    preisWahl.nutzung = 0;
+    preisWahl.extras = {};
+    listeVeraltet = true;
+    datenstandPersistieren();
+    history.back();
+  }, true));
+  wrap.append(okZ);
+  sheetOeffnen("Kategorien", wrap);
 }
 
 async function textKopieren(text) {
@@ -11280,7 +11378,7 @@ async function drucken(titel, betont, teile, hinweis) {
   logo.src = "angebot/logo.png";
   oben.append(logo);
   // Bis Andrea ihre Preise gespeichert hat, darf das Blatt nicht echt aussehen.
-  if (!(datenstand && datenstand.preise)) oben.append(el("span", "druck-entwurf", "ENTWURF"));
+  if (!preiseEcht()) oben.append(el("span", "druck-entwurf", "ENTWURF"));
   const h = el("h3", null, titel + " ");
   h.append(el("span", null, betont));
   const fuss = el("div", "druck-fuss");

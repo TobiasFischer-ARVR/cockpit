@@ -1006,7 +1006,7 @@ span.wp-ab-name { padding: 8px 4px; font-weight: 600; }
 @media print {
   body:has(#druck) > :not(#druck) { display: none !important; }
   body:has(#druck) { margin: 0; padding: 0; background: #dde6ef; }
-  #druck { display: flex; flex-direction: column; box-sizing: border-box; width: 210mm; height: 296mm;
+  #druck { display: flex; flex-direction: column; box-sizing: border-box; width: 210mm; min-height: 296mm;
     padding: 12mm 14mm 9mm; background: #dde6ef; color: #1b2b44; font: 400 11pt/1.5 Montserrat, sans-serif;
     -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   #druck p { margin: 0; }
