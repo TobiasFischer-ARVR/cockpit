@@ -59,8 +59,8 @@
       name, quelle: "", gruppe: rating, kerninfos: {}, events,
       pitchliste: p && { rating, kategorie: p.kat || kategorie, status: "",
         letzter_kontakt: events.length ? events[events.length - 1].datum : "",
-        naechste_aktion: events.length ? "Follow up 1" : "Pitch",
-        datum_naechste_aktion: iso(p.in), zaehler: "0", kooperation: "" },
+        naechste_aktion: events.length ? "Follow up" : "Pitch",
+        datum_naechste_aktion: iso(p.in), zaehler: String(events.filter((e) => e.typ === "FollowUp").length), kooperation: "" },
       brandrating: { status: events.length ? "Kontaktiert" : "Neu", kategorie,
         brandfit: "⭐⭐⭐", begeisterung: "❤️❤️❤️", erfolgschance: "⭐⭐⭐",
         rating, brandbook: p ? "✔️" : "", notizen: "", ...mehr },
@@ -124,7 +124,7 @@
     await speicher((kv) => { kv.clear(); kv.put(daten(), "datenstand"); kv.put(autorinDaten(), "autorin"); });
     location.reload();
   };
-  band.append("DEMO · nur erfundene Daten" + (window.DEMO_HINWEIS || ""), neu);
+  band.append("DEMO 2 · nur erfundene Daten" + (window.DEMO_HINWEIS || ""), neu);
   document.body.prepend(band);
 
   speicher((kv) => {

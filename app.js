@@ -2313,6 +2313,8 @@ function backupLaden() {
         `Wochenplan: ${wpBackup} Wochen (aktuell ${wpJetzt}).\n` +
         (wpJetzt && !wpBackup ? "⚠ Das Backup hat KEINEN Wochenplan — der " +
           "jetzige wäre danach weg (er steckt in der Sicherheitskopie).\n" : "") +
+        (datenstand && datenstand.preise && !d.preise ? "⚠ Das Backup hat KEINE Preisliste — " +
+          "deine Preise wären danach weg (sie stecken in der Sicherheitskopie).\n" : "") +
         "Ersetzt den aktuellen Datenstand auf Gerät + OneDrive.\n" +
         "Der jetzige Stand wird vorher gesichert — nach OneDrive und in " +
         "den Download-Ordner.")) return;
@@ -2437,7 +2439,10 @@ function sheetHilfe() {
   suche.setAttribute("aria-label", "Hilfe durchsuchen");
   const leer = el("div", "stand", "Dazu gibt es noch keine Antwort. Versuch ein anderes Wort.");
   leer.hidden = true;
-  wrap.append(suche, leer);
+  const info = el("details", "hilfe-frage");
+  info.append(el("summary", null, "ⓘ " + (location.hash.startsWith("#/ugc") || location.hash === "#/pitchliste"
+    ? "Was bedeuten die Zahlen?" : "Version, Update und Datenstand")), infoInhalt());
+  wrap.append(suche, leer, info);
   const gruppen = [...new Set(HILFE.map((h) => h.bereich))].map((bereich) => {
     const g = el("div");
     g.append(el("div", "info-titel", bereich));
@@ -2462,11 +2467,13 @@ function sheetHilfe() {
     for (const { fragen } of gruppen)     // wenige Treffer gleich aufklappen
       for (const f of fragen) f.d.open = worte.length > 0 && treffer <= 3;
     leer.hidden = treffer > 0;
+    info.hidden = worte.length > 0;
   };
   sheetOeffnen("Hilfe", wrap);
 }
 
-function sheetInfo() {
+// Steckt seit Demo 2 (23.12.) in der Hilfe: der zweite Knopf oben schnitt Titel ab.
+function infoInhalt() {
   const wrap = el("div");
   const titel = (t) => el("div", "info-titel", t);
   const zeile = (t) => el("div", "stand", t);
@@ -2511,7 +2518,6 @@ function sheetInfo() {
         zeile(`${snap.quelldateien} Dateien · Stand ` +
               String(snap.erzeugt).replace("T", " ")));
     }
-    sheetOeffnen("Info: UGC Dashboard", wrap);
   } else {
     wrap.append(
       titel("Cockpit"),
@@ -2527,8 +2533,8 @@ function sheetInfo() {
         : "Datenstand: noch nicht geladen"),
       zeile("Ohne Internet zeigt die App den zuletzt geladenen Stand — " +
             "wie alt er ist, steht in der Stand-Zeile."));
-    sheetOeffnen("Info: App", wrap);
   }
+  return wrap;
 }
 
 // Meldungen sammeln sich seit v119 in EINEM Container (Tobias 12.09.):
@@ -3489,8 +3495,9 @@ function quelleZuName(name) {
 // Die Voreinstellung ist ANDREAS Reihenfolge (20.09.): "Naechster Schritt"
 // steht vor "Antwort eintragen". Sie muss dafuer nichts einstellen - eine
 // Abweichung in einst wuerde nur auf DIESEM Geraet gelten.
-const SHEET_BLOCK_STD = ["wiedervorlage", "kundenauftrag", "startdatum",
-                         "erledigen", "antwort", "auftragwechsel"];
+// Seit 23.12. (Tobias) steht der naechste Schritt ganz oben, die Angaben darunter.
+const SHEET_BLOCK_STD = ["startdatum", "erledigen", "wiedervorlage",
+                         "kundenauftrag", "antwort", "auftragwechsel"];
 
 // Eigene Reihenfolge NUR in den Geraete-Einstellungen (localStorage), nie im
 // datenstand.json: sonst wandert sie ueber ein Backup zu Andrea. Dieselbe
@@ -3590,7 +3597,7 @@ function sheetPitch(p) {
       ["Brand Fit", br.brandfit],
       ["Begeisterung", br.begeisterung],
       ["Erfolgschance", br.erfolgschance],
-      ["Kategorie", q.kategorie],
+      ["Kategorie", (mv && kategorieVon(mv)) || q.kategorie],
       ["Letzter Kontakt", q.letzter_kontakt],
       ["Nächster Schritt", schrittAnzeige(q.naechste_aktion, mv)],
       ["Termin", q.datum_naechste_aktion ? deDatum(q.datum_naechste_aktion) : ""],
@@ -3608,15 +3615,15 @@ function sheetPitch(p) {
     // oder ein leeres Fragment zurueck. Der Kundenauftrag hat oben seinen
     // eigenen Zweig.
     const bausteine = {
-      // Der Book-Knopf steht seit v157 HIER (Tobias, 23.09.): direkt unter
-      // der Kennzahlen-Tabelle und damit oberhalb von "Nächster Schritt".
+      // Der Book-Knopf steht seit v157 HIER (Tobias, 23.09.), seit 23.12. UEBER
+      // der Kennzahlen-Tabelle und damit direkt unter "Nächster Schritt".
       // Vorher sass er unten im Block "Antwort eintragen" - erreichbar
       // nur nach dem Scrollen, obwohl er der meistgebrauchte Knopf des
       // Sheets ist. Er wandert MIT diesem Block, wenn die Reihenfolge
       // umgestellt wird; ein eigener Block waere eine Einstellung mehr
       // fuer einen Knopf.
-      wiedervorlage:  () => abschnitt("Wiedervorlage", tab,
-                        bookOeffnenZeile(bookName(quelleZuName(p.name), mv), mv)),
+      wiedervorlage:  () => abschnitt("Wiedervorlage",
+                        bookOeffnenZeile(bookName(quelleZuName(p.name), mv), mv), tab),
       kundenauftrag:  () => bereichKundenauftrag(),
       startdatum:     () => bereichStartdatum(q),
       erledigen:      () => bereichErledigen(q),
@@ -9719,7 +9726,8 @@ function wochenFehlen(a, b) {
 // Was fehlt `a` gegenueber `b`? Marken UND ganze Wochen - die eine Stelle,
 // an der die Verlust-Erkennung vom Wochenplan weiss.
 function standFehlt(a, b) {
-  return markenFehlen(a, b).concat(wochenFehlen(a, b));
+  return markenFehlen(a, b).concat(wochenFehlen(a, b),
+    b && b.preise && !(a && a.preise) ? ["Preisliste"] : []);
 }
 
 // Unterscheidet sich der Wochenplan zweier Staende? Fuer den Fragetext im
@@ -11119,6 +11127,9 @@ const PREISE_STD = {
     { name: "Nur das Skript", cent: 9000 },
     { name: "Fünf Produktfotos", cent: 12000 },
     { name: "Englische Untertitel", cent: 3000 }],
+  // Tage, null = steht nicht auf dem Angebot
+  gueltigTage: 14,
+  zahlTage: 14,
   hinweis: "",
 };
 const PREISE_IMMER = "Idee und Skript · Dreh, Schnitt und Untertitel · eine Runde Änderungen · " +
@@ -11180,10 +11191,17 @@ function preisRechnen(preise, wahl) {
 }
 function preisText(z) { return z.cent === null ? "nach Absprache" : euroText(z.cent); }
 function summeText(r) { return r.offen ? `${euroText(r.cent)} + Nutzung nach Absprache` : euroText(r.cent); }
-function angebotText(r, kunde, hinweis) {
+// Zeilen "gueltig bis" und Zahlungsziel fuers Angebot, leer = keine Angabe.
+function angebotFristen(preise) {
+  return [preise.gueltigTage ? "Gültig bis: " + deDatum(isoInTagen(preise.gueltigTage)) : "",
+    preise.zahlTage ? `Zahlungsziel: ${preise.zahlTage} ${preise.zahlTage === 1 ? "Tag" : "Tage"} nach Rechnungsdatum` : ""].filter(Boolean);
+}
+function angebotText(r, kunde, preise) {
+  const fristen = angebotFristen(preise), hinweis = preise.hinweis;
   return [`Angebot${kunde ? " für " + kunde : ""}`, "",
     ...r.zeilen.map((z) => `${z.text}: ${preisText(z)}`), "",
     "Gesamt: " + summeText(r), "", "Immer dabei: " + PREISE_IMMER,
+    ...(fristen.length ? ["", ...fristen] : []),
     ...(hinweis ? ["", hinweis] : [])].join("\n");
 }
 
@@ -11236,13 +11254,20 @@ function renderPreise() {
   });
 
   const ergebnis = el("div", "karte block");
+  // Klebt unten, bis man beim Ergebnis ankommt: der Preis bleibt beim Waehlen sichtbar.
+  const fest = el("div", "preis-fest");
+  const summe = el("div");
+  const gesamt = el("b");
+  summe.setAttribute("aria-live", "polite");
+  summe.append(el("span", null, "Gesamt"), gesamt);
   const knoepfe = el("div", "chips");
   const pdf = el("button", "chip haupt", "Als PDF");
   pdf.onclick = () => angebotDrucken(preisRechnen(preise, preisWahl), preisWahl.kunde.trim(), preise);
   const kopie = el("button", "chip", "Text kopieren");
   kopie.onclick = () => textKopieren(
-    angebotText(preisRechnen(preise, preisWahl), preisWahl.kunde.trim(), preise.hinweis));
-  knoepfe.append(pdf, kopie);
+    angebotText(preisRechnen(preise, preisWahl), preisWahl.kunde.trim(), preise));
+  fest.append(summe, pdf);
+  knoepfe.append(kopie);
   const mehr = el("div", "chips");
   const aendern = el("button", "chip", "✎ Preise ändern");
   aendern.onclick = sheetPreise;
@@ -11252,14 +11277,16 @@ function renderPreise() {
   kategorien.onclick = sheetPreisKategorien;
   mehr.append(aendern, liste, kategorien);
   mehr.className += " umbruch";
-  c.append(ergebnis, knoepfe, mehr);
+  c.append(ergebnis, fest, knoepfe, mehr);
   zeichnen();
 
   function zeichnen() {
     const r = preisRechnen(preise, preisWahl);
     ergebnis.innerHTML = "";
     pdf.disabled = kopie.disabled = !r || !r.zeilen.length;
+    gesamt.textContent = r ? summeText(r) : "—";
     if (!r) {
+      ergebnis.hidden = false;
       ergebnis.append(el("div", "leerzustand", "Für diese Anzahl Videos gibt es kein passendes Paket."));
       return;
     }
@@ -11268,9 +11295,7 @@ function renderPreise() {
       zeile.append(el("span", null, z.text), el("b", null, preisText(z)));
       ergebnis.append(zeile);
     }
-    const summe = el("div", "preis-zeile preis-summe");
-    summe.append(el("span", null, "Gesamt"), el("b", null, summeText(r)));
-    ergebnis.append(summe);
+    ergebnis.hidden = !r.zeilen.length;
   }
 }
 
@@ -11319,6 +11344,15 @@ function sheetPreise() {
   hinweis.rows = 2;
   hinweis.placeholder = "z. B. ob die Preise netto oder brutto sind";
   hinweis.value = neu.hinweis || "";
+  gruppe("Angebot", "Steht auf jedem Angebot. Leer = keine Angabe.");
+  const tage = (label, key) => feld(label, "Tage", neu[key] ? String(neu[key]) : "", (t) => {
+    const w = t.trim();
+    if (w && !(/^\d{1,3}$/.test(w) && Number(w))) return false;
+    neu[key] = w ? Number(w) : null;
+    return true;
+  });
+  tage("Gültig", "gueltigTage");
+  tage("Zahlungsziel", "zahlTage");
   gruppe("Hinweis", "Steht unter Preisliste und Angebot.");
   hinweis.setAttribute("aria-label", "Hinweis unter Preisliste und Angebot");
   kasten.append(hinweis);
@@ -11683,10 +11717,12 @@ async function drucken(name, titel, betont, teile, hinweis) {
   } finally { pdfLaeuft = false; }
 }
 function angebotDrucken(r, kunde, preise) {
+  const fristen = angebotFristen(preise);
   return drucken("Angebot " + kunde, kunde ? "Angebot für" : "Dein", kunde || "Angebot", [
     el("p", null, "Datum: " + deDatum(isoInTagen(0))), el("h4", null, "Leistung"),
     druckTabelle([...r.zeilen.map((z) => [z.text, preisText(z)]), ["Gesamt", summeText(r), "druck-summe"]]),
-    el("h4", null, "Immer dabei"), el("p", null, PREISE_IMMER)], preise.hinweis);
+    el("h4", null, "Immer dabei"), el("p", null, PREISE_IMMER),
+    ...(fristen.length ? [el("h4", null, "Konditionen"), ...fristen.map((t) => el("p", null, t))] : [])], preise.hinweis);
 }
 function preislisteDrucken(preise) {
   const pakete = el("div", "druck-pakete");
@@ -11710,8 +11746,9 @@ function preislisteDrucken(preise) {
 // ---------------------------------------------------- Autorin (Andrea 23.12.)
 // EIGENE Datenbank, nicht im datenstand (Tobias 23.12.): Buchprojekte,
 // Marketing und Buchblogger haben mit den UGC-Kennzahlen nichts zu tun.
-// shortcut: liegt nur auf dem Geraet (IndexedDB "autorin"), vor dem Einbau ins
-// Original braucht es OneDrive-Datei, Abgleich und Sicherung.
+// Auf dem Geraet IndexedDB "autorin", in OneDrive autorin.json neben dem Datenstand.
+// shortcut: keine eigenen Tages-Sicherungen, aeltere Fassungen nur ueber den
+// Versionsverlauf von OneDrive. Nachruesten, wenn Andrea den Bereich fest nutzt.
 let autorin = null;
 let autorinFehler = "";
 const AUTORIN_LISTEN = ["buecher", "marketing", "blogger", "koops"];
@@ -11727,13 +11764,134 @@ function autorinAuffuellen(d) {
   return a;
 }
 async function autorinLaden() {
-  try { autorin = autorinAuffuellen(await idbLies("autorin")); autorinFehler = ""; }
+  try {
+    const d = autorinAuffuellen(await idbLies("autorin"));
+    if (!autorin) autorin = d;   // zweimal geladen: Karten haengen schon am ersten Objekt
+    autorinFehler = "";
+  }
   catch (f) { autorinFehler = String((f && f.message) || f); }   // nie mit leerem Stand ueberschreiben
 }
 async function autorinSpeichern() {
-  autorin.geaendert = lokalIso();
+  // Mit Millisekunden: zwei schnelle Eintraege brauchen verschiedene Stempel.
+  autorin.geaendert = lokalIso() + "." + String(Date.now() % 1000).padStart(3, "0");
+  autorinOffen = true;
   try { await idbSchreib("autorin", autorin); }
-  catch (_) { banner("⚠ Nicht gespeichert — bitte noch einmal versuchen."); }
+  catch (_) { banner("⚠ Nicht gespeichert — bitte noch einmal versuchen."); return; }
+  autorinAbgleich();
+}
+const OD_AUTORIN = () => datenBasis() + "/autorin.json:/content";
+let autorinOffen = true;    // noch nicht mit OneDrive verglichen
+let autorinProblem = "";
+let autorinFremdNein = "";  // Konto, in das die Daten nicht sollen (bis zum Neustart)
+let autorinKette = Promise.resolve();
+function autorinAbgleich() {
+  autorinKette = autorinKette.then(() => autorinAbgleichEinmal(true))
+    .catch((f) => { autorinProblem = "Abgleich mit OneDrive fehlgeschlagen."; logZeile("autorin-fehler", { text: String(f && f.message) }); })
+    .then(() => {
+      const z = document.getElementById("autorin-stand");
+      if (z) z.textContent = autorinStandText();
+    });
+  return autorinKette;
+}
+function autorinOhneSync(a) {
+  const k = JSON.parse(JSON.stringify(a));
+  delete k.sync;
+  return k;
+}
+// autorin.sync: { konto, pfad, eTag, stand, unterwegs }, bleibt auf dem Geraet. Liegt
+// IM Datensatz, damit Daten und Merker nie auseinanderlaufen (zweites Fenster,
+// gescheitertes Speichern): sonst gaelte ein aelterer Stand als eigene Aenderung.
+// stand = zuletzt
+// abgeglichener Stempel, unterwegs = zuletzt abgeschickter (falls die Antwort ausblieb).
+// Ueberschrieben wird nur die Fassung, die dieses Geraet kennt, sonst fragen.
+async function autorinAbgleichEinmal(nochmal) {
+  const konto = kontoKennung();
+  if (!konto) return;
+  if (!autorin) await autorinLaden();
+  if (!autorin) return;
+  const pfad = OD_AUTORIN();
+  const m = autorin.sync;
+  const sync = m && m.konto === konto.id && m.pfad === pfad ? m : null;
+  const merken = (eTag, stand, unterwegs) => {
+    // Vor dem Hochladen: scheitert das Geraet, geht auch nichts nach OneDrive.
+    autorin.sync = { konto: konto.id, pfad, eTag, stand, unterwegs };
+    return idbSchreib("autorin", autorin);
+  };
+  const fertig = (getauscht) => {
+    const neu = getauscht || autorinOffen;   // sonst springt die Ansicht bei jeder Rueckkehr
+    autorinOffen = false;
+    autorinProblem = "";
+    if (!neu) return;
+    if (standGesperrt()) listeVeraltet = true;
+    else if (location.hash === "#/buecher" || (getauscht && location.hash.startsWith("#/buecher"))) render();
+  };
+  const kopf = await OD.graphRoh(pfad.replace(/:\/content$/, "") + "?$select=eTag");
+  if (!kopf || (!kopf.ok && kopf.status !== 404)) { autorinProblem = "OneDrive ist gerade nicht erreichbar."; return; }
+  const eTag = kopf.ok ? String((await kopf.json()).eTag || "") : "";
+  if (kopf.ok && !ETAG_MUSTER.test(eTag)) { autorinProblem = "OneDrive hat unerwartet geantwortet."; return; }
+  if (eTag && !(sync && sync.eTag === eTag)) {
+    const cloud = await OD.graphLeise(pfad);
+    if (!cloud || !AUTORIN_LISTEN.every((k) => Array.isArray(cloud[k]))) {
+      autorinProblem = "Die Datei autorin.json in OneDrive ist nicht lesbar. Sie wird nicht überschrieben.";
+      return;
+    }
+    const gleich = JSON.stringify(cloud) === JSON.stringify(autorinOhneSync(autorin));
+    if (gleich) { await merken(eTag, cloud.geaendert, ""); fertig(); return; }
+    if (!(sync && sync.unterwegs && sync.unterwegs === cloud.geaendert)) {
+      // Ein offenes Blatt haelt Eintraege aus dem alten Objekt fest, dann spaeter.
+      if (standGesperrt()) return;
+      const stempel = autorin.geaendert;
+      let nimmCloud = true;
+      if (stempel && !(sync && sync.stand === stempel)) {
+        const zeile = (a) => String(a.geaendert || "?").slice(0, 16).replace("T", " ") + " · " +
+          AUTORIN_LISTEN.reduce((s, k) => s + (a[k] || []).length, 0) + " Einträge";
+        nimmCloud = confirm("Die Autorin-Daten gibt es in zwei Fassungen.\n\n" +
+          "OneDrive — " + zeile(cloud) + "\nDieses Gerät — " + zeile(autorin) + "\n\n" +
+          "Die andere Fassung wird vorher in OneDrive gesichert.\n\n" +
+          "OK = Fassung aus OneDrive nehmen\nAbbrechen = Fassung dieses Geräts behalten");
+        const kopie = await sicherungSchreiben(datenBasis() + "/cockpit-autorin-" +
+          lokalIso().slice(0, 19).replace("T", "-").replace(/:/g, "") + ".json:/content", nimmCloud ? autorinOhneSync(autorin) : cloud);
+        if (!kopie.ok) { autorinProblem = "Zwei Fassungen, Sicherung nicht möglich. Es wurde nichts ersetzt."; return; }
+        // Waehrend des Wartens weitergearbeitet: nichts tauschen, neu vergleichen.
+        if (standGesperrt() || autorin.geaendert !== stempel) return;
+      }
+      if (nimmCloud) {
+        const neu = autorinAuffuellen(cloud);
+        neu.sync = { konto: konto.id, pfad, eTag, stand: cloud.geaendert, unterwegs: "" };
+        await idbSchreib("autorin", neu);
+        if (standGesperrt() || autorin.geaendert !== stempel) return;
+        autorin = neu;           // ohne await bis zum Zeichnen
+        fertig(true);
+        return;
+      }
+    }
+  } else if (!autorin.geaendert || (eTag && sync.stand === autorin.geaendert)) { fertig(); return; }
+  if (!eTag && m && m.konto !== konto.id) {
+    autorinOffen = true;
+    if (standGesperrt()) return;
+    if (autorinFremdNein === konto.id || !confirm("Diese Autorin-Daten gehören zu einem anderen OneDrive-Konto.\n\n" +
+        "Auch in diesem Konto (" + konto.name + ") sichern?")) {
+      autorinFremdNein = konto.id;
+      autorinProblem = "Nur auf diesem Gerät. Die Daten gehören zu einem anderen OneDrive-Konto.";
+      return;
+    }
+  }
+  const stand = autorinOhneSync(autorin);
+  await merken(eTag, sync ? sync.stand : "", stand.geaendert);
+  const wache = { eTag };
+  // Neu anlegen nur, wenn wirklich noch nichts da ist (409, falls doch).
+  const ok = await OD.graphPutLeise(pfad + (eTag ? "" : "?@microsoft.graph.conflictBehavior=fail"), stand, wache);
+  if (!ok) {
+    autorinProblem = "Noch nicht in OneDrive gesichert.";
+    if (nochmal && (wache.status === 412 || wache.status === 409)) await autorinAbgleichEinmal(false);
+    return;
+  }
+  await merken(wache.neu, stand.geaendert, stand.geaendert);
+  if (autorin.geaendert === stand.geaendert) fertig();
+}
+function autorinStandText() {
+  if (!kontoKennung()) return "Nur auf diesem Gerät gespeichert. Mit OneDrive verbunden wird es dort mitgesichert.";
+  return autorinOffen ? autorinProblem || "Wird mit OneDrive abgeglichen …" : "In OneDrive gesichert.";
 }
 function autOffen(x) { return (x.todos || []).filter((t) => !t.fertig).length; }
 function autTermin(iso) { return iso ? deDatum(iso) : "ohne Termin"; }
@@ -11828,6 +11986,7 @@ function renderAutorin(teil) {
     if (!autorinFehler) autorinLaden().then(render);
     return;
   }
+  if (autorinOffen && !standGesperrt()) autorinAbgleich();
   if (teil === "projekte") return autProjekte(c, "buecher");
   if (teil === "marketing") return autProjekte(c, "marketing");
   if (teil === "blogger") return autBlogger(c);
@@ -11836,6 +11995,8 @@ function renderAutorin(teil) {
   const offen = (l) => aktiv(l).reduce((s, x) => s + autOffen(x), 0);
   const faellig = autorin.koops.filter(koopFaellig).length;
   const geh = (z) => () => { location.hash = "#/buecher/" + z; };
+  const stand = el("div", "stand", autorinStandText());
+  stand.id = "autorin-stand";
   c.append(
     autKarte("Bücher", String(aktiv("buecher").length), "Buchprojekte",
       `${aktiv("buecher").length} aktiv · ${offen("buecher")} offene Punkte`, geh("projekte")),
@@ -11844,7 +12005,8 @@ function renderAutorin(teil) {
     autKarte("Bewertung", String(autorin.blogger.length), "Buchblogger",
       `${autorin.blogger.length} Blogger · ${autorin.blogger.filter((b) => !b.rating).length} ohne Bewertung`, geh("blogger")),
     autKarte("Wiedervorlage", String(faellig), "Blogger-Kooperationen",
-      `${aktiv("koops").length} laufend · ${faellig} fällig`, geh("koops"), faellig > 0));
+      `${aktiv("koops").length} laufend · ${faellig} fällig`, geh("koops"), faellig > 0),
+    stand);
 }
 
 // Buchprojekte und Marketing: gleiche Liste, gleiches Blatt.
@@ -18725,6 +18887,7 @@ async function standWahlKlaeren(kandidaten, konflikt) {
   // "keine Marke (Warteliste o. Ä.)" da, und Andrea saehe keinen Grund.
   const zwei = fall.gleichstand || fall.konflikt;
   if (zwei && wochenplanAnders(gewinner[0], aelter[0])) anders.push("Wochenplan");
+  if (zwei && JSON.stringify(gewinner[0].preise || null) !== JSON.stringify(aelter[0].preise || null)) anders.push("Preisliste");
   const nimmAelteren = confirm(zwei
     ? (fall.konflikt
         ? "In OneDrive liegt ein Stand von einem anderen Gerät, und auf diesem Gerät gibt es eigene Änderungen."
@@ -19790,7 +19953,6 @@ async function laden() {
 }
 
 document.getElementById("einstellungen").onclick = sheetEinstellungen;
-document.getElementById("info").onclick = sheetInfo;
 document.getElementById("hilfe").onclick = sheetHilfe;
 
 document.getElementById("zurueck").onclick = () => {
@@ -19824,6 +19986,7 @@ window.addEventListener("od-ready", async () => {
   // App-Eintraege ins Book, dann lesen, dann pruefen. BEWUSST ohne await -
   // der Start wartet nicht darauf, das Ergebnis zeichnet sich selbst nach.
   outboxAbarbeiten();
+  autorinAbgleich();
   // v234 (Punkt 84): nach OK auf die Start-Frage alle Books lesen - nach dem
   // ersten Zeichnen, mit Fortschritt im Banner.
   if (andreasImportNachStart) await andreasImportNachholen();
@@ -20052,7 +20215,9 @@ async function abgleichBeiRueckkehr() {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") abgleichBeiRueckkehr();
+  if (document.visibilityState !== "visible") return;
+  abgleichBeiRueckkehr();
+  autorinAbgleich();
 });
 
 einstAnwenden(); // gespeicherten Stil sofort anwenden, vor dem ersten Rendern
