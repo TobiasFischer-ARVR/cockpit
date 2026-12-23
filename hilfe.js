@@ -6,7 +6,7 @@ const HILFE = [
   { bereich: "Erste Schritte", frage: "Kann ich die App ohne Internet nutzen?",
     antwort: "Ohne Internet zeigt die App den zuletzt geladenen Stand. Siehst du „Nur auf diesem Gerät gesichert“, ist deine letzte Änderung noch nicht in OneDrive. Tippe dann auf die Karte und prüfe das mit Internet." },
   { bereich: "Erste Schritte", frage: "Was zeigt mir die Startseite?",
-    antwort: "Oben deine Kennzahlen, darunter alle Marken, die heute oder schon länger fällig sind, und deine Aufgaben von heute aus dem Wochenplan. Follow ups hakst du dort direkt ab. Bei einem Pitch tippst du auf die Karte. Ganz unten stehen alle Marken nach Kategorien." },
+    antwort: "Oben deine Kennzahlen, darunter alle Marken, die heute oder schon länger fällig sind, und deine Aufgaben von heute aus dem Wochenplan. Follow ups hakst du dort direkt ab. Bei einem Pitch tippst du auf die Karte. Ganz unten stehen die Marken nach Rating (A bis D), aber nur die, bei denen es im gewählten Zeitraum schon einen Pitch oder eine andere Aktivität gab. Alle Marken findest du in der Leiste unter „Rating“." },
   { bereich: "Erste Schritte", frage: "Wie ordne ich die Leiste unten?",
     antwort: "Wische sie nach links und rechts, dort findest du alle Bereiche. Halte einen Knopf kurz gedrückt, bis er umrandet ist, und zieh ihn an die gewünschte Stelle. Am Rand läuft die Leiste mit. Eine rote Zahl zeigt fällige Marken, ein rotes Ausrufezeichen heißt: Hier steht etwas an." },
   { bereich: "Erste Schritte", frage: "Wie bekomme ich die neue Version?",
