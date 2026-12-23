@@ -11213,35 +11213,50 @@ function sheetPreise() {
   const neu = JSON.parse(JSON.stringify(preiseDaten()));
   const wrap = el("div");
   const pruefen = [];
-  const feld = (label, wert, setzen) => {
+  // Je Bereich ein eigener Kasten, Name links, Betrag rechts (Tobias 23.12.).
+  let kasten;
+  const gruppe = (titel, hilfe) => {
+    kasten = el("div", "preis-gruppe");
+    kasten.append(el("div", "abschnitt", titel));
+    if (hilfe) kasten.append(el("div", "stand", hilfe));
+    wrap.append(kasten);
+  };
+  const feld = (label, einheit, wert, setzen) => {
     const i = el("input", "feld");
     i.value = wert;
     i.inputMode = "decimal";
-    i.setAttribute("aria-label", label);
-    wrap.append(el("div", "stand", label), i);
+    i.setAttribute("aria-label", `${label} (${einheit})`);
+    const z = el("label", "preis-zeile");
+    z.append(el("span", null, label), i, el("b", null, einheit));
+    kasten.append(z);
     pruefen.push(() => (setzen(i.value) ? "" : label));
   };
-  const cent = (label, ziel) => feld(label + " (€)", euroText(ziel.cent).replace(" €", ""), (t) => {
+  const cent = (label, ziel) => feld(label, "€", euroText(ziel.cent).replace(" €", ""), (t) => {
     const w = centLesen(t);
     if (w === null) return false;
     ziel.cent = w;
     return true;
   });
+  gruppe("Pakete");
   for (const p of neu.pakete) cent(`${p.name}, ${p.videos} ${p.videos === 1 ? "Video" : "Videos"}`, p);
+  if (neu.nutzung.length > 1) gruppe("Nutzung", "Aufschlag auf den Videopreis. Leer = nach Absprache.");
   for (const n of neu.nutzung.slice(1)) {   // 0 = eigene Kanaele, immer inklusive
-    feld(n.name + " (%, leer = nach Absprache)", n.prozent === null ? "" : String(n.prozent), (t) => {
+    feld(n.name, "%", n.prozent === null ? "" : String(n.prozent), (t) => {
       const w = prozentLesen(t);
       if (w === undefined) return false;
       n.prozent = w;
       return true;
     });
   }
+  if (neu.extras.length) gruppe("Extras", "Preis je Auftrag.");
   for (const x of neu.extras) cent(x.name, x);
   const hinweis = el("textarea", "suche");
   hinweis.rows = 2;
   hinweis.placeholder = "z. B. ob die Preise netto oder brutto sind";
   hinweis.value = neu.hinweis || "";
-  wrap.append(el("div", "stand", "Hinweis unter Preisliste und Angebot"), hinweis);
+  gruppe("Hinweis", "Steht unter Preisliste und Angebot.");
+  hinweis.setAttribute("aria-label", "Hinweis unter Preisliste und Angebot");
+  kasten.append(hinweis);
   const okZ = el("div", "chips");
   const ok = autKnopf("✓ Speichern", () => {
     const falsch = pruefen.map((p) => p()).filter(Boolean);
@@ -11353,9 +11368,11 @@ function sheetPreisKategorien() {
       zeichnen();
     }));
     offen.push(() => name.value.trim() || wert.value.trim());
-    wrap.append(el("div", "abschnitt", titel), rumpf, name, wert);
-    if (!fest) wrap.append(mz);
-    wrap.append(z);
+    const kasten = el("div", "preis-gruppe");
+    kasten.append(el("div", "abschnitt", titel), rumpf, name, wert);
+    if (!fest) kasten.append(mz);
+    kasten.append(z);
+    wrap.append(kasten);
   };
   bereich("Nutzung", neu.nutzung, 1, "Aufschlag in % (leer = nach Absprache)",   // 1: eigene Kanaele bleiben vorn
     (n) => (n.prozent === null ? "nach Absprache" : n.prozent ? `+${n.prozent} %` : "inklusive"),

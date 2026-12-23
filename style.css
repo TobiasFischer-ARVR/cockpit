@@ -993,6 +993,11 @@ span.wp-ab-name { padding: 8px 4px; font-weight: 600; }
 .preis-zeile > span { flex: 1; }
 .preis-zeile > .chip { min-width: 44px; font-size: 18px; }
 .preis-zeile > button + b { min-width: 24px; text-align: center; }
+.preis-zeile > .feld { flex: 0 0 96px; width: 96px; margin: 3px 0; text-align: right; }
+.preis-zeile > .feld + b { flex: 0 0 16px; font-weight: 400; color: var(--text-leise); }
+.preis-gruppe { border: 1px solid var(--rand); border-left: 4px solid var(--akzent, #4f7fe0); border-radius: 14px;
+  padding: 12px 14px; margin-bottom: 18px; }
+.preis-gruppe > .abschnitt { margin-top: 0; }
 .preis-summe { border-top: 1px solid var(--rand); font-size: 18px; font-weight: 700; }
 .chips.umbruch { flex-wrap: wrap; overflow-x: visible; }
 .aut-text { flex: 1; align-self: center; }
