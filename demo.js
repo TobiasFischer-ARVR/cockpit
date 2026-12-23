@@ -124,7 +124,7 @@
     await speicher((kv) => { kv.clear(); kv.put(daten(), "datenstand"); kv.put(autorinDaten(), "autorin"); });
     location.reload();
   };
-  band.append("DEMO · nur erfundene Daten", neu);
+  band.append("DEMO · nur erfundene Daten" + (window.DEMO_HINWEIS || ""), neu);
   document.body.prepend(band);
 
   speicher((kv) => {
