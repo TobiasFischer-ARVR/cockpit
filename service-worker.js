@@ -2,7 +2,7 @@
 // ueber Versions-Diffing. Upgrade wenn's stoert: Cache-Namen bei jedem Release
 // hochzaehlen (cache-v2, ...) statt CACHE hart zu pflegen.
 const CACHE = "cockpit-v236"; // bei jedem Release hochzaehlen, sonst kriegt das Handy die alte Version
-const DATEIEN = ["index.html", "style.css", "app.js", "manifest.json",
+const DATEIEN = ["index.html", "style.css", "hilfe.js", "app.js", "manifest.json",
                  "msal-browser.min.js", "jszip.min.js", "onedrive.js",
                  "icons/icon-192.png", "icons/icon-512.png",
                  "angebot/logo.png", "angebot/satisfy.woff2", "angebot/montserrat.woff2"];

@@ -1003,10 +1003,16 @@ span.wp-ab-name { padding: 8px 4px; font-weight: 600; }
 .aut-text { flex: 1; align-self: center; }
 .aut-fertig .aut-text { color: var(--text-leise); text-decoration: line-through; }
 
+/* Hilfe mit Suche */
+.hilfe-frage { border-bottom: 1px solid var(--rand); }
+.hilfe-frage summary { min-height: 44px; padding: 12px 0; cursor: pointer; }
+.hilfe-frage > div { padding: 0 0 14px 16px; line-height: 1.5; color: var(--text-leise); }
+
 /* Preisliste und Angebot: nur im Druck sichtbar, Aussehen der Homepage */
 @font-face { font-family: Satisfy; src: url("angebot/satisfy.woff2"); }
 @font-face { font-family: Montserrat; font-weight: 100 900; src: url("angebot/montserrat.woff2"); }
 #druck { display: none; }
+#druckbild { position: fixed; left: -9999px; top: 0; }   /* Vorlage fuer die PDF-Datei */
 @page { size: A4; margin: 0; }
 @media print {
   body:has(#druck) > :not(#druck) { display: none !important; }
@@ -1032,5 +1038,6 @@ span.wp-ab-name { padding: 8px 4px; font-weight: 600; }
   .druck-pakete b { font-size: 22pt; display: block; }
   .druck-pakete small { display: block; font-weight: 700; margin-bottom: 1mm; }
   .druck-zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 9mm; font-size: 10pt; }
+  #druck > :nth-last-child(2) { margin-bottom: 8mm; }   /* Fuss klebt nie an der Tabelle */
   .druck-fuss { margin-top: auto; display: flex; justify-content: space-between; border-top: 1px solid rgba(45,82,136,.3); padding-top: 3mm; font-size: 10pt; font-weight: 600; }
 }

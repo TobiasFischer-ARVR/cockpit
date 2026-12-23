@@ -76,7 +76,7 @@ const OD = {
       const antwort = await fetch("https://graph.microsoft.com/v1.0" + pfad, {
         headers: { Authorization: "Bearer " + r.accessToken },
       });
-      return antwort.ok ? antwort.json() : null;
+      return antwort.ok ? await antwort.json() : null;   // await: Abbruch beim Lesen gehoert ins catch
     } catch (_) {
       return null;
     }
@@ -84,7 +84,9 @@ const OD = {
 
   // Schreiben ohne Login-Redirect (Phase 4): JSON per PUT nach OneDrive.
   // Gibt true/false zurueck statt zu werfen - der Aufrufer meldet per Banner.
-  async graphPutLeise(pfad, daten) {
+  // wache (23.12.): { eTag } hinein -> If-Match, OneDrive ueberschreibt dann nur
+  // genau diese Fassung. Heraus kommen wache.status und wache.neu (neuer eTag).
+  async graphPutLeise(pfad, daten, wache) {
     if (!odBereit || !odApp.getActiveAccount()) return false;
     try {
       const r = await odApp.acquireTokenSilent({
@@ -96,9 +98,15 @@ const OD = {
         headers: {
           Authorization: "Bearer " + r.accessToken,
           "Content-Type": "application/json",
+          ...(wache && wache.eTag ? { "If-Match": wache.eTag } : {}),
         },
         body: JSON.stringify(daten),
       });
+      if (wache) {
+        wache.status = antwort.status;
+        const j = antwort.ok ? await antwort.json().catch(() => null) : null;
+        wache.neu = (j && j.eTag) || "";
+      }
       return antwort.ok;
     } catch (_) {
       return false;

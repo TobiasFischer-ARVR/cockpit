@@ -383,9 +383,10 @@ function kpiZeitraum(historien, von, bis) {
     marken.push({ name: marke.name, quelle: marke.quelle || "",
                   rating: marke.brandrating
                     ? String(marke.brandrating.rating || "").trim() : "",
-                  gruppe: marke.bookordner
+                  // D1-D3 bleiben in der Uebersicht EINE Gruppe "D Brands"
+                  gruppe: (marke.bookordner
                     ? bookOrdnerName(marke.bookordner)
-                    : (marke.gruppe || ""), ...k });
+                    : (marke.gruppe || "")).replace(/^(D Brands)\/D[1-3]$/, "$1"), ...k });
   }
   return { gesamt, marken };
 }
@@ -2425,6 +2426,44 @@ function abendSchalter(el_) {
       : "„Andreas Stand holen“ ist wieder versteckt.");
   };
   return el_;
+}
+
+// Hilfe mit Suche. Die Texte stehen in hilfe.js.
+function sheetHilfe() {
+  const wrap = el("div");
+  const suche = el("input", "suche");
+  suche.type = "search";
+  suche.placeholder = "Wonach suchst du?";
+  suche.setAttribute("aria-label", "Hilfe durchsuchen");
+  const leer = el("div", "stand", "Dazu gibt es noch keine Antwort. Versuch ein anderes Wort.");
+  leer.hidden = true;
+  wrap.append(suche, leer);
+  const gruppen = [...new Set(HILFE.map((h) => h.bereich))].map((bereich) => {
+    const g = el("div");
+    g.append(el("div", "info-titel", bereich));
+    const fragen = HILFE.filter((h) => h.bereich === bereich).map((h) => {
+      const d = el("details", "hilfe-frage");
+      d.append(el("summary", null, h.frage), el("div", null, h.antwort));
+      g.append(d);
+      return { d, text: (bereich + " " + h.frage + " " + h.antwort).toLowerCase() };
+    });
+    wrap.append(g);
+    return { g, fragen };
+  });
+  suche.oninput = () => {
+    const worte = suche.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let treffer = 0;
+    for (const { g, fragen } of gruppen) {
+      for (const f of fragen) f.d.hidden = !worte.every((w) => f.text.includes(w));
+      const da = fragen.filter((f) => !f.d.hidden).length;
+      g.hidden = !da;
+      treffer += da;
+    }
+    for (const { fragen } of gruppen)     // wenige Treffer gleich aufklappen
+      for (const f of fragen) f.d.open = worte.length > 0 && treffer <= 3;
+    leer.hidden = treffer > 0;
+  };
+  sheetOeffnen("Hilfe", wrap);
 }
 
 function sheetInfo() {
@@ -4678,10 +4717,17 @@ function lokalIso() {
 // vergleichbar. EIN Date-Objekt fuer beides: aus zwei getrennten
 // Aufrufen koennte ein Sekundenwechsel dazwischen "…:05.001" nach
 // "…:05.999" erzeugen, also rueckwaerts.
+// Immer spaeter als der letzte Stand (23.12.): geht die Uhr zurueck (Winterzeit,
+// Reise), verloere ein neuer Eintrag sonst gegen den aelteren in OneDrive.
 function stempelJetzt() {
   const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+  const jetzt = new Date(d.getTime() - d.getTimezoneOffset() * 60000)
     .toISOString().slice(0, 23);
+  const sync = cloudSync();
+  const letzter = [String((datenstand && datenstand.geaendert) || ""),
+    sync ? sync.stempel : ""].sort().pop();
+  const ms = letzter < jetzt ? NaN : Date.parse(letzter + "Z");
+  return isNaN(ms) ? jetzt : new Date(ms + 1).toISOString().slice(0, 23);
 }
 
 // ISO-Datum (YYYY-MM-DD) heute + t Tage, in Lokalzeit gerechnet
@@ -4852,6 +4898,13 @@ const D_GRUENDE = [
   ["D2", "D2 · passt aktuell nicht (Affiliate / Influencer)"],
   ["D3", "D3 · keine Lust zu pitchen"]];
 function istD(rating) { return String(rating || "").trim().toUpperCase() === "D"; }
+// In welchen Rating-Ordner gehoert das Book? D mit Grund -> D1/D2/D3, D ohne
+// Grund bleibt direkt in "D Brands" (Tobias 23.12.).
+function ratingOrdner(m) {
+  const br = m.brandrating;
+  if (!br) return "";
+  return istD(br.rating) && /^D[1-3]$/.test(br.dgrund || "") ? br.dgrund : String(br.rating).trim();
+}
 // Nur ein Vorschlag, gespeichert wird erst mit "Speichern".
 function dGrundVorschlag(m) {
   const ev = m.events || [];
@@ -5141,11 +5194,15 @@ function sortiereBrand(liste, art) {
 }
 
 // Knopf + Sheet, gleiche Mechanik wie der Filter-Knopf daneben.
-function sortierKnopf(optionen, holen, setzen, zeichnen) {
+// `liste`: unter diesem Namen merkt sich das Geraet die Wahl (Tobias 23.12.).
+function sortierKnopf(liste, optionen, holen, setzen, zeichnen) {
   const btn = el("button", "chip");
   btn.onclick = () => {
     const wrap = el("div");
-    const reihe = chipFilter(optionen, holen(), setzen, zeichnen);
+    const reihe = chipFilter(optionen, holen(), (w) => {
+      setzen(w);
+      einstSpeichern({ sortierung: { ...einst.sortierung, [liste]: w } });
+    }, zeichnen);
     reihe.className += " untereinander";   // Andrea 23.12.
     wrap.append(reihe);
     sheetOeffnen("Sortierung", wrap);
@@ -5225,7 +5282,7 @@ function renderPitchliste() {
       () => pf.budget, (w) => { pf.budget = w; }, zeichnen));
     sheetOeffnen("Filter", wrap);
   };
-  const sortBtn = sortierKnopf(SORT_PITCH, () => pf.sortierung,
+  const sortBtn = sortierKnopf("pitch", SORT_PITCH, () => pf.sortierung,
     (w) => { pf.sortierung = w; }, () => zeichnen());
   knopfZeile.append(filterBtn, sortBtn);
   c.append(knopfZeile);
@@ -5513,7 +5570,7 @@ function renderKundenauftraege() {
       () => kf.faellig, (x) => { kf.faellig = x; }, zeichnen));
     sheetOeffnen("Filter", w);
   };
-  const sortBtn = sortierKnopf(SORT_KUNDEN, () => kf.sortierung,
+  const sortBtn = sortierKnopf("kunden", SORT_KUNDEN, () => kf.sortierung,
     (w) => { kf.sortierung = w; }, () => zeichnen());
   knopfZeile.append(neuBtn, filterBtn, sortBtn);
   c.append(knopfZeile);
@@ -5580,7 +5637,7 @@ function renderNutzungsrechte() {
       () => nf.art, (x) => { nf.art = x; }, zeichnen));
     sheetOeffnen("Filter", w);
   };
-  const sortBtn = sortierKnopf(SORT_NR, () => nf.sortierung,
+  const sortBtn = sortierKnopf("rechte", SORT_NR, () => nf.sortierung,
     (w) => { nf.sortierung = w; }, () => zeichnen());
   const abgelaufen = alle.filter((x) => x.zustand === "abgelaufen").length;
   const abBtn = el("button", "chip");
@@ -6161,6 +6218,11 @@ function sheetNeuerKunde() {
 const bf = { rating: [], hatRating: "", book: "", befuellt: "", fit: "",
              geist: "", chance: "", partner: "", kategorie: [], dgrund: "",
              suche: "", sortierung: "" };
+
+// Gemerkte Sortierung je Liste zurueckholen. Nur die Sortierung: ein gemerkter
+// Filter wuerde beim naechsten Oeffnen Marken verstecken.
+for (const [liste, f] of [["pitch", pf], ["kunden", kf], ["rechte", nf], ["brand", bf]])
+  f.sortierung = (einst.sortierung && einst.sortierung[liste]) || "";
 
 // Skalenwert aus der Symbol-Kette des Brandrating-Blatts ("⭐⭐⭐" -> 3)
 function symAnzahl(s) {
@@ -6956,7 +7018,9 @@ async function ratingSetzen(m, werte) {
     // Ordner des ALTEN Ratings an (Codex, Runde 2).
     // bookordner nur nachtragen, wenn er fehlt (Andreas gewachsene Books):
     // ohne ihn rechnete bookOrdner() schon mit dem neuen Rating.
-    if (gewechselt && br.brandbook) {
+    // Bei D auch ohne Wechsel: D1 -> D2 aendert nur den Grund. Liegt das Book
+    // schon richtig, tut bookUmziehen() nichts.
+    if ((gewechselt || istD(br.rating)) && br.brandbook) {
       if (!m.bookordner) m.bookordner = altRating;
       umzugMeldung(await bookUmziehen(m));
     }
@@ -7775,8 +7839,9 @@ function sheetBrandrating(m) {
       // alten Ordner. Sichtbar machen, statt Ordner und Rating still
       // auseinanderlaufen zu lassen.
       ["Book liegt in",
-        m.bookordner && m.bookordner !== String(br.rating).trim()
-          ? bookOrdnerName(m.bookordner) + (istRatingOrdner(m.bookordner)
+        m.bookordner && m.bookordner !== ratingOrdner(m)
+          ? bookOrdnerName(m.bookordner) + (istRatingOrdner(m.bookordner) &&
+            String(m.bookordner)[0] !== String(br.rating).trim()
               ? ` (Rating ist inzwischen ${br.rating})` : "")
           : ""],
       ["Notizen", br.notizen],
@@ -8019,7 +8084,7 @@ function renderBrandrating() {
       () => bf.chance, (w) => { bf.chance = w; }, zeichnen));
     sheetOeffnen("Filter", wrap);
   };
-  const sortBtn = sortierKnopf(SORT_BRAND, () => bf.sortierung,
+  const sortBtn = sortierKnopf("brand", SORT_BRAND, () => bf.sortierung,
     (w) => { bf.sortierung = w; }, () => zeichnen());
   knopfZeile.append(neu, filterBtn, sortBtn);
   c.append(knopfZeile);
@@ -11407,7 +11472,167 @@ async function textKopieren(text) {
   t.select();
 }
 
-// ---- PDF: Druckansicht im Aussehen der Homepage, das PDF macht der Browser.
+// ---- PDF im Aussehen der Homepage (Tobias 23.12.: fertige Datei zum Teilen).
+// Dasselbe Blatt und dieselben Regeln wie beim Drucken (@media print): das Blatt
+// wird als Bild gezeichnet und Seite fuer Seite in ein PDF gelegt. So bleiben
+// Schriften und Farben genau gleich, der Text ist darin aber nicht markierbar.
+const PDF_BREITE = 794, PDF_HOEHE = 1123;   // A4 bei 96 dpi
+const PDF_RAND = 45, PDF_SCHAERFE = 2.5;
+
+// Seitengrenzen: [von, bis, Abstand oben]. bloecke = [oben, unten], keiner wird zerschnitten.
+function pdfSeiten(hoehe, bloecke) {
+  const seiten = [];
+  for (let von = 0; ;) {
+    const rand = von ? PDF_RAND : 0;
+    if (hoehe - von + rand <= PDF_HOEHE) { seiten.push([von, hoehe, rand]); return seiten; }
+    const voll = von + PDF_HOEHE - rand - PDF_RAND;
+    let bis = voll;
+    for (let quer; (quer = bloecke.find(([a, b]) => a < bis && b > bis));) bis = quer[0];
+    if (bis <= von) bis = voll;               // ein Block hoeher als eine Seite
+    seiten.push([von, bis, rand]);
+    von = bis;
+  }
+}
+// Kleinstes gueltiges PDF: je Seite ein JPEG ueber das ganze A4-Blatt.
+function pdfAusBildern(bilder) {
+  const teile = [], pos = [];
+  let laenge = 0;
+  const dazu = (x) => {
+    const b = typeof x === "string" ? new TextEncoder().encode(x) : x;
+    teile.push(b);
+    laenge += b.length;
+  };
+  const objekt = (...inhalt) => {
+    pos.push(laenge);
+    dazu(pos.length + " 0 obj\n");
+    inhalt.forEach(dazu);
+    dazu("\nendobj\n");
+  };
+  dazu("%PDF-1.4\n");
+  objekt("<< /Type /Catalog /Pages 2 0 R >>");
+  objekt("<< /Type /Pages /Count " + bilder.length + " /Kids [" +
+    bilder.map((_, i) => (3 + 3 * i) + " 0 R").join(" ") + "] >>");
+  bilder.forEach((b, i) => {
+    const n = 3 + 3 * i, mal = "q 595.28 0 0 841.89 0 0 cm /B Do Q";
+    objekt("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Contents " + (n + 1) +
+      " 0 R /Resources << /XObject << /B " + (n + 2) + " 0 R >> >> >>");
+    objekt("<< /Length " + mal.length + " >>\nstream\n" + mal + "\nendstream");
+    objekt("<< /Type /XObject /Subtype /Image /Width " + b.breite + " /Height " + b.hoehe +
+      " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + b.jpg.length +
+      " >>\nstream\n", b.jpg, "\nendstream");
+  });
+  const start = laenge;
+  dazu("xref\n0 " + (pos.length + 1) + "\n0000000000 65535 f \n" +
+    pos.map((p) => String(p).padStart(10, "0") + " 00000 n \n").join("") +
+    "trailer\n<< /Size " + (pos.length + 1) + " /Root 1 0 R >>\nstartxref\n" + start + "\n%%EOF\n");
+  return new Blob(teile, { type: "application/pdf" });
+}
+// Eigene Datei (Logo, Schrift) als data:-Adresse, ein Bild im Bild darf nichts nachladen.
+function alsDatenUrl(url) {
+  if (url.startsWith("data:")) return Promise.resolve(url);
+  return new Promise((ok, nein) => {
+    const x = new XMLHttpRequest();
+    x.open("GET", url);
+    x.responseType = "blob";
+    x.onerror = () => nein(new Error("nicht ladbar: " + url));
+    x.onload = () => {
+      if (x.status !== 200) { x.onerror(); return; }
+      const l = new FileReader();
+      l.onload = () => ok(l.result);
+      l.onerror = x.onerror;
+      l.readAsDataURL(x.response);
+    };
+    x.send();
+  });
+}
+async function druckRegeln() {
+  let css = "* { box-sizing: border-box; }";
+  for (const blatt of document.styleSheets) {
+    for (const r of blatt.cssRules) {
+      if (r.type === CSSRule.MEDIA_RULE && r.media.mediaText === "print")
+        css += [...r.cssRules].map((x) => x.cssText).filter((x) => /^[#.]druck/.test(x)).join("\n");
+      if (r.type !== CSSRule.FONT_FACE_RULE) continue;
+      const adresse = /url\("?([^")]+)"?\)/.exec(r.cssText)[1];
+      const daten = await alsDatenUrl(new URL(adresse, blatt.href || document.baseURI).href);
+      css += r.cssText.replace(adresse, () => daten);
+    }
+  }
+  return css;
+}
+async function pdfVonBlatt(blatt) {
+  const css = await druckRegeln();
+  // Kopie ausserhalb des Bildschirms: messen, dann als Bild zeichnen
+  const huelle = el("div"), kopie = blatt.cloneNode(true), stil = el("style");
+  huelle.id = "druckbild";
+  kopie.id = "";
+  stil.textContent = css.split("#druck").join("#druckbild > div");
+  const logo = kopie.querySelector("img");
+  logo.src = await alsDatenUrl(logo.src);
+  huelle.append(stil, kopie);
+  document.body.append(huelle);
+  try {
+    await logo.decode();
+    const oben = kopie.getBoundingClientRect().top;
+    const hoehe = Math.ceil(kopie.getBoundingClientRect().height);
+    const seiten = pdfSeiten(hoehe, [...kopie.querySelectorAll("tr, h3, h4, p, img, .druck-pakete, .druck-fuss")]
+      .map((k) => { const r = k.getBoundingClientRect();   // Ueberschrift nie allein unten
+        return [r.top - oben, r.bottom - oben + (k.tagName === "H4" ? 40 : 0)]; }));
+    const bild = new Image();
+    bild.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="' + PDF_BREITE + '" height="' + hoehe +
+      '"><foreignObject width="100%" height="100%">' +
+      new XMLSerializer().serializeToString(huelle) + "</foreignObject></svg>");
+    await bild.decode();
+    const bilder = [];
+    for (const [von, bis, rand] of seiten) {
+      const c = el("canvas"), s = PDF_SCHAERFE;
+      c.width = Math.round(PDF_BREITE * s);
+      c.height = Math.round(PDF_HOEHE * s);
+      const x = c.getContext("2d");
+      x.fillStyle = "#dde6ef";
+      x.fillRect(0, 0, c.width, c.height);
+      x.setTransform(s, 0, 0, s, 0, (rand - von) * s);
+      x.beginPath();
+      x.rect(0, von, PDF_BREITE, bis - von);
+      x.clip();
+      x.drawImage(bild, 0, 0, PDF_BREITE, hoehe);
+      const jpg = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
+      bilder.push({ breite: c.width, hoehe: c.height, jpg: new Uint8Array(await jpg.arrayBuffer()) });
+    }
+    return pdfAusBildern(bilder);
+  } finally { huelle.remove(); }
+}
+// Eigener Knopf zum Teilen: das Handy erlaubt es nur direkt nach einem Tipp.
+function pdfFertig(wrap, blob, name) {
+  const datei = new File([blob], name, { type: "application/pdf" });
+  const reihe = el("div", "chips umbruch");
+  wrap.replaceChildren(el("div", "stand", name));
+  if (!preiseEcht()) wrap.append(el("div", "stand warn", "Mit Platzhalter-Preisen, deshalb steht ENTWURF darauf."));
+  // Nur am Handy: am PC ginge es am eigenen Mailprogramm vorbei (wie Gewerbe-App)
+  const teilbar = Boolean(navigator.canShare) && matchMedia("(pointer: coarse)").matches &&
+    navigator.canShare({ files: [datei] });
+  if (teilbar) {
+    const teilen = el("button", "chip haupt", "Teilen");
+    teilen.onclick = async () => {
+      try { await navigator.share({ files: [datei], title: name }); } catch (f) {
+        if (f.name !== "AbortError") banner("Teilen ging nicht. Bitte „Herunterladen“ nehmen.");
+      }
+    };
+    reihe.append(teilen);
+  }
+  const laden = el("button", "chip" + (teilbar ? "" : " haupt"), "Herunterladen");
+  laden.onclick = () => {
+    const a = el("a");
+    a.href = URL.createObjectURL(datei);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  };
+  reihe.append(laden);
+  wrap.append(reihe);
+  if (!teilbar) wrap.append(el("div", "stand",
+    "„Teilen“ gibt es hier nicht, nur am Handy über die Internetadresse der App."));
+}
 function druckTabelle(zeilen) {
   const t = el("table");
   for (const [a, b, klasse] of zeilen) {
@@ -11417,7 +11642,9 @@ function druckTabelle(zeilen) {
   }
   return t;
 }
-async function drucken(titel, betont, teile, hinweis) {
+let pdfLaeuft = false;
+async function drucken(name, titel, betont, teile, hinweis) {
+  if (pdfLaeuft) return;
   const alt = document.getElementById("druck");
   if (alt) alt.remove();
   const blatt = el("div");
@@ -11437,12 +11664,26 @@ async function drucken(titel, betont, teile, hinweis) {
   if (hinweis) blatt.append(el("p", null, hinweis));
   blatt.append(fuss);
   document.body.append(blatt);
-  // Erst drucken, wenn Logo und Schriften da sind, sonst fehlen sie im PDF.
+  pdfLaeuft = true;
+  // Fenster sofort auf, spaeter nur noch fuellen: sonst verdraengt das fertige PDF,
+  // was inzwischen offen ist. Zugemacht = nicht mehr gewollt.
+  const wrap = el("div");
+  wrap.append(el("div", "stand", "PDF wird erstellt …"));
+  sheetOeffnen("PDF", wrap);
+  // Erst zeichnen, wenn Logo und Schriften da sind, sonst fehlen sie im PDF.
   try { await Promise.all([logo.decode(), document.fonts.load("20px Satisfy"), document.fonts.load("20px Montserrat")]); } catch (_) {}
-  window.print();
+  try {
+    const pdf = await pdfVonBlatt(blatt);
+    pdfFertig(wrap, pdf, name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").trim() + " " + isoInTagen(0) + ".pdf");
+  } catch (f) {
+    logZeile("pdf-fehler", { text: String(f && f.message) });
+    if (!wrap.isConnected) return;   // Fenster zu = nicht mehr gewollt
+    wrap.replaceChildren(el("div", "stand", "Bitte im Druckfenster „Als PDF speichern“ wählen."));
+    window.print();            // Rueckfall: der Browser macht das PDF
+  } finally { pdfLaeuft = false; }
 }
 function angebotDrucken(r, kunde, preise) {
-  return drucken(kunde ? "Angebot für" : "Dein", kunde || "Angebot", [
+  return drucken("Angebot " + kunde, kunde ? "Angebot für" : "Dein", kunde || "Angebot", [
     el("p", null, "Datum: " + deDatum(isoInTagen(0))), el("h4", null, "Leistung"),
     druckTabelle([...r.zeilen.map((z) => [z.text, preisText(z)]), ["Gesamt", summeText(r), "druck-summe"]]),
     el("h4", null, "Immer dabei"), el("p", null, PREISE_IMMER)], preise.hinweis);
@@ -11462,7 +11703,7 @@ function preislisteDrucken(preise) {
     n.prozent === null ? "nach Absprache" : n.prozent ? `+${n.prozent} %` : "inklusive"])));
   rechts.append(el("h4", null, "Extras"), druckTabelle(preise.extras.map((x) => [x.name, euroText(x.cent)])));
   spalten.append(links, rechts);
-  return drucken("Deine Geschichte,", "dein Umfang.",
+  return drucken("Preisliste", "Deine Geschichte,", "dein Umfang.",
     [pakete, el("h4", null, "Immer dabei"), el("p", null, PREISE_IMMER), spalten], preise.hinweis);
 }
 
@@ -13436,16 +13677,19 @@ let bookOrdnerFehlt = [];
 // sie nichts ueber das Rating, sondern ueber den Zustand: laufender Auftrag und
 // Kundenpflege -> "Kundenaufträge", abgeschlossen -> ".../Archiv". m.bookordner
 // speichert wie bei A-D den Ort, an dem die Datei WIRKLICH liegt.
-const BOOK_ORDNER = ["A", "B", "C", "D", "Kundenaufträge", "Kundenaufträge/Archiv"];
+// D1-D3 (Tobias 23.12.): Unterordner von "D Brands", je Grund einer.
+const BOOK_ORDNER = ["A", "B", "C", "D", "Kundenaufträge", "Kundenaufträge/Archiv",
+                     "D1", "D2", "D3"];
 
 // Ordnerkennung -> Ordnername unter Brand-Books. EINE Stelle (v191): A-D
 // heissen "X Brands", die Kundenauftrags-Ordner heissen wie ihre Kennung.
 // Bis v190 haengten fuenf Stellen " Brands" von Hand an - mit einem fuenften
 // Ordner waere daraus "Kundenaufträge Brands" geworden.
 function bookOrdnerName(o) {
+  if (/^D[1-3]$/i.test(String(o))) return "D Brands/" + String(o).toUpperCase();
   return istRatingOrdner(o) ? `${o} Brands` : String(o);
 }
-function istRatingOrdner(o) { return /^[A-D]$/i.test(String(o)); }
+function istRatingOrdner(o) { return /^([A-D]|D[1-3])$/i.test(String(o)); }
 
 // Dateiname -> Markenname. Muss zu bookPfad() passen, das genauso baut.
 // ponytail: Books, die NICHT so heissen, sieht die Waisen-Suche nicht. Das
@@ -13476,7 +13720,7 @@ function imKundenbereich(m) {
 // "Daten prüfen" alte Books dort findet und zum Zurueckschieben meldet.
 function bookSollOrdner(m) {
   if (imKundenbereich(m)) return "Kundenaufträge";
-  return m.brandrating ? String(m.brandrating.rating).trim() : "";
+  return ratingOrdner(m);
 }
 
 // DER Weg, ein Book in einen anderen Ordner zu ziehen (v193). Rating-Wechsel,
@@ -13734,7 +13978,10 @@ function bestandDateiBefunde(marken, dateien) {
       // Ort richtig, nie beide Befunde fuer dieselbe Marke (Codex).
       const zustand = bookSollOrdner(m);
       if (haken && zustand && gross(zustand) !== soll &&
-          (imKundenbereich(m) || !istRatingOrdner(ort.ordner))) {
+          (imKundenbereich(m) || !istRatingOrdner(ort.ordner) ||
+           // D, D1-D3: beide in "D Brands", das Rating passt also - nur der
+           // Unterordner nicht. Den Fall sieht kein anderer Abgleich.
+           (zustand[0] === "D" && soll[0] === "D"))) {
         fehler.push({ name: m.name, art: "book-zustand", ordner: ort.ordner,
           text: "Book liegt in „" + bookOrdnerName(ort.ordner) + "“, "
                 + "gehört nach „" + bookOrdnerName(zustand) + "“" });
@@ -14637,6 +14884,8 @@ async function bookListe() {
       // Auch hier mit Warteschleife (R4): ein gedrosseltes Listing macht den
       // GANZEN Ordner unlesbar - alle seine Marken fallen aus dem Lauf.
       const r = await graphMitWarten(pfad);
+      // D1-D3 legt die App erst mit dem ersten Book an: noch nicht da = leer.
+      if (r && r.status === 404 && /^D[1-3]$/.test(o) && ordner.has("D")) { gelesen = true; break; }
       if (!r || !r.ok) break;
       let d;
       try { d = await r.json(); } catch (_) { break; }
@@ -17832,9 +18081,24 @@ function bookHistorieMelden(m, datum, aktion, entfernen) {
 // Pfad also mitwandern, die Datei aber nicht. Danach fanden "Book
 // oeffnen", "aktualisieren" und "loeschen" nichts mehr, ohne jede
 // Meldung. Genau so ist "Besser im Glas" entstanden (gefunden 06.09.).
+// "D Brands" mit D1, D2 und D3 anlegen, soweit sie fehlen. 409 = gibt es schon.
+// conflictBehavior "fail": ein vorhandener Ordner wird NIE ersetzt.
+async function dOrdnerAnlegen() {
+  for (const [eltern, name] of [["", "D Brands"], ["/D Brands", "D1"], ["/D Brands", "D2"], ["/D Brands", "D3"]]) {
+    const r = await OD.graphRoh(bookBasis() + eltern + ":/children", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, folder: {}, "@microsoft.graph.conflictBehavior": "fail" }) });
+    if (!r) return "offline";
+    if (!r.ok && r.status !== 409) return "fehler";
+  }
+  return "";
+}
 async function bookVerschieben(m, vonOrdner, nachOrdner) {
   if (String(vonOrdner) === String(nachOrdner)) return "gleich";
   if (!bookNameOk(m.name)) return "fehler";             // v176, s. bookNameOk
+  const ordnerFehler = /^D[1-3]$/.test(nachOrdner) ? await dOrdnerAnlegen() : "";
+  if (ordnerFehler) return ordnerFehler;
   const datei = bookDateiPfad(vonOrdner, m.name);
   const zielPfad = "/drive/root:" + bookBasis().split("root:")[1] +
     "/" + bookOrdnerName(nachOrdner);
@@ -17972,7 +18236,8 @@ function bookErstelltDaten(m, bookNeu, jetzt, ordner) {
   logZeile("book-stufe1", { marke: m.name, ...logMehr({ bookNeu }) });
   // Ordner festhalten, in dem die Datei jetzt liegt - ein spaeteres
   // Rating-Update darf den Zugriff darauf nicht verlieren (siehe bookPfad)
-  m.bookordner = ordner || String(m.brandrating.rating).trim();
+  // bookOrdner(): genau dorthin hat bookErzeugen() geschrieben (bookPfad).
+  m.bookordner = ordner || bookOrdner(m);
   // quelle mitsetzen (v127, gefunden 15.09. an Andreas echtem Stand):
   // Bis hierher fuellte NUR der PC-Import dieses Feld. Der Bestandswaechter
   // in "Daten pruefen" liest aber `haken && !m.quelle` als "es gibt keine
@@ -18237,6 +18502,8 @@ async function datenstandSchreibenEinmal(still) {
     ? "Eingetragen — gesichert auf Gerät + OneDrive."
     : ok ? "⚠ Nur in OneDrive! Gerätespeicher hat abgelehnt — "
            + "bei schlechtem Netz kann der Eintrag fehlen."
+    : aufGeraet && (konfliktOffen || fremderStand)
+      ? "⚠ Nur auf dem Gerät gespeichert, bis entschieden ist, welcher Stand gilt."
     : aufGeraet ? "⚠ Nur auf dem Gerät! OneDrive-Ordner nicht erreichbar — "
                   + "Datenbank-Ordner in den Einstellungen prüfen."
     : "⚠ NICHT gespeichert — weder auf dem Gerät noch in OneDrive. "
@@ -18410,8 +18677,12 @@ let standWahlOffen = false;
 // Zurueckspielen eines Backups, und er blockiert von sich aus. Ein Sheet
 // koennte drei Staende auf einmal anbieten - der Fall ist bisher nie
 // aufgetreten.
-async function standWahlKlaeren(kandidaten) {
-  const fall = verlustKandidat(kandidaten, einst.standVerworfen);
+// `konflikt` (23.12.): in OneDrive liegt ein fremder Stand UND hier gibt es
+// Eigenes - dann immer fragen, auch wenn keine Marke fehlt.
+async function standWahlKlaeren(kandidaten, konflikt) {
+  const fall = verlustKandidat(kandidaten, einst.standVerworfen) || (konflikt &&
+    { verlierer: kandidaten[1], fehlt: [], konflikt: true,
+      alle: kandidaten.slice(1).map((p) => ({ verlierer: p, fehlt: [] })) });
   if (!fall) { standWahlOffen = false; return true; }
   const gewinner = kandidaten[0], aelter = fall.verlierer;
   const gleicheZeit =
@@ -18452,9 +18723,12 @@ async function standWahlKlaeren(kandidaten) {
   // v228 (Codex R1, Fund 7): unterscheidet sich der Wochenplan, sagt die
   // Frage das - sonst stuende bei reinen Wochenplan-Unterschieden
   // "keine Marke (Warteliste o. Ä.)" da, und Andrea saehe keinen Grund.
-  if (fall.gleichstand && wochenplanAnders(gewinner[0], aelter[0])) anders.push("Wochenplan");
-  const nimmAelteren = confirm(fall.gleichstand
-    ? "Zwei Datenstände tragen dieselbe Uhrzeit, unterscheiden sich aber." +
+  const zwei = fall.gleichstand || fall.konflikt;
+  if (zwei && wochenplanAnders(gewinner[0], aelter[0])) anders.push("Wochenplan");
+  const nimmAelteren = confirm(zwei
+    ? (fall.konflikt
+        ? "In OneDrive liegt ein Stand von einem anderen Gerät, und auf diesem Gerät gibt es eigene Änderungen."
+        : "Zwei Datenstände tragen dieselbe Uhrzeit, unterscheiden sich aber.") +
       "\n\n" +
       "1 — " + zeile(gewinner) + "\n" +
       "2 — " + zeile(aelter) + "\n\n" +
@@ -18485,7 +18759,7 @@ async function standWahlKlaeren(kandidaten) {
     gewaehlt = aelter;
   } else if (confirm(
       "Es wurde nichts übernommen." + "\n\n" +
-      (fall.gleichstand
+      (zwei
         ? "OK = den ANDEREN Stand nehmen (" + zeile(gewinner) + ")"
         : "OK = den NEUEREN Stand behalten (" + zeile(gewinner) + ") und " +
           "nicht mehr danach fragen") + "\n" +
@@ -18552,7 +18826,7 @@ async function standWahlKlaeren(kandidaten) {
   // gleicheZeit statt fall.gleichstand (Codex v180, Fund 3): auch ein
   // Markenverlust-Fall kann denselben Stempel tragen - dann verpuffte die
   // Wahl des Sortier-Gewinners genauso an Bremse 1.
-  const direkt = nimmAelteren || gleicheZeit;
+  const direkt = nimmAelteren || gleicheZeit || konflikt;
   // Offenes Sheet: KEIN Objekttausch darunter (v108-Regel, die
   // datenstandUebernehmen() sonst selbst prueft). Waehrend der Sicherungs-
   // Uploads kann Andrea im warmen Pfad eine Marke angetippt haben
@@ -18578,6 +18852,9 @@ async function standWahlKlaeren(kandidaten) {
     // (Codex v180, Fund 4 - fehlte bisher auch beim "aelteren nehmen").
     for (const e of (datenstand && datenstand.ausstehend) || [])
       if (e.grund === "laeuft") e.grund = "wartet";
+    // Der Cloud-Stand ist entschieden und gesichert - ab jetzt darf er ersetzt werden.
+    const wolke = kandidaten.find((p) => p[1] === "OneDrive");
+    if (wolke) cloudGesehen(wolke[0].geaendert);
     await datenstandPersistieren();
   }
   // Gemerkt werden die Stempel ALLER abgelehnten Staende - aber niemals der
@@ -18637,12 +18914,103 @@ function fremderCloudStand(cloud, geraet, e) {
   const liste = Array.isArray(ein.eigeneCloudStempel) ? ein.eigeneCloudStempel : [];
   return liste.indexOf(c) < 0;
 }
+// ------------------ Schutz beim Speichern auf JEDEM Geraet (Tobias 23.12.)
+// Geschrieben wird nur, wenn in OneDrive noch der Stand liegt, den dieses Geraet
+// zuletzt gesehen hat: OneDrive prueft das selbst ueber den eTag (If-Match) und
+// lehnt sonst mit 412 ab. einst.cloudSync = { pfad, stempel, bekannt }.
+//   stempel   zuletzt gelesener oder geschriebener Cloud-Stand
+//   bekannt   die davor, und eigene Uploads ohne Bestaetigung: ging nur die Antwort
+//             verloren oder las das Laden noch die Fassung vor dem letzten
+//             Speichern, ist das UNSER Stand, kein fremder
+// Ohne cloudSync (erster Start, anderer Ordner) gilt das Verhalten von vorher.
+let cloudETag = "";          // zum Stempel gehoerend; leer = vor dem Schreiben neu lesen
+let konfliktOffen = false;   // fremder Stand gefunden, Frage steht aus: nichts schreiben
+
+function cloudSync() {
+  const s = einst.cloudSync;
+  return s && s.pfad === OD_DATENSTAND() ? s : null;
+}
+function cloudSyncSetzen(stempel, neuBekannt) {
+  const s = cloudSync();
+  einst.cloudSync = { pfad: OD_DATENSTAND(), stempel: String(stempel || ""),
+    bekannt: [neuBekannt].concat(s ? s.bekannt : [])
+      .filter((x, i, alle) => x && alle.indexOf(x) === i).slice(0, 20) };
+  try { localStorage.setItem(EINST_KEY, JSON.stringify(einst)); } catch (_) {}
+}
+function cloudGesehen(stempel, eTag) {
+  cloudETag = eTag || "";
+  konfliktOffen = false;
+  const s = cloudSync();
+  cloudSyncSetzen(stempel, s && s.stempel);
+}
+function cloudFremd(cloud) {
+  const s = cloudSync(), c = String((cloud && cloud.geaendert) || "");
+  return Boolean(s && cloud && Array.isArray(cloud.marken) &&
+    c !== s.stempel && s.bekannt.indexOf(c) < 0 &&
+    (einst.eigeneCloudStempel || []).indexOf(c) < 0);   // nur Tobias' Geraet
+}
+// Fremd UND hier Eigenes, das dort fehlt. Ohne eigene Aenderung wird ein neuerer
+// fremder Stand wie bisher einfach uebernommen.
+function standKonflikt(cloud, geraet) {
+  if (!geraet || !cloudFremd(cloud)) return false;
+  const c = String(cloud.geaendert || ""), g = String(geraet.geaendert || "");
+  return c !== g && !(g === cloudSync().stempel && c > g);
+}
+// "" = Datei gibt es noch nicht, null = nicht lesbar
+async function cloudETagLesen() {
+  const r = await OD.graphRoh(OD_DATENSTAND().replace(/:\/content$/, "") + "?$select=eTag");
+  if (r && r.status === 404) return "";
+  const j = r && r.ok ? await r.json().catch(() => null) : null;
+  return j && ETAG_MUSTER.test(String(j.eTag || "")) ? String(j.eTag) : null;
+}
+// Schreiben mit Schutz. Rueckgabe true/false wie graphPutLeise.
+async function cloudSicherSchreiben(stand) {
+  if (konfliktOffen) return false;
+  const stempel = String((stand && stand.geaendert) || "");
+  for (let versuch = 0; versuch < 2; versuch++) {
+    const sync = cloudSync();
+    if (!sync) cloudETag = "";
+    else if (!cloudETag) {
+      // Erst eTag, dann Inhalt: aendert sich die Datei dazwischen, lehnt OneDrive ab.
+      const eTag = await cloudETagLesen();
+      if (eTag === null) return false;
+      if (eTag) {
+        const cloud = await OD.graphLeise(OD_DATENSTAND());
+        if (!cloud) return false;
+        if (cloudFremd(cloud)) {
+          // Tobias' Geraet hat seinen eigenen Weg fuer diese Frage (Punkt 84).
+          if (einst.abendKnopf) fremderStand = true;
+          else konfliktOffen = standWahlOffen = true;
+          logZeile("stand-konflikt", { ...logMehr({ cloud: cloud.geaendert, soll: stempel }) });
+          banner("In OneDrive liegt ein Stand von einem anderen Gerät. Er wird NICHT " +
+            "überschrieben, deine Änderungen bleiben auf diesem Gerät. Die Frage kommt gleich.");
+          setTimeout(fremdeFrageNachholen, 0);
+          return false;
+        }
+      }
+      cloudETag = eTag;
+    }
+    if (sync && sync.bekannt.indexOf(stempel) < 0) cloudSyncSetzen(sync.stempel, stempel);
+    const wache = { eTag: cloudETag };
+    const ok = await OD.graphPutLeise(OD_DATENSTAND(), stand, wache);
+    if (ok) {
+      if (sync || wache.neu) cloudGesehen(stempel, wache.neu);
+      return true;
+    }
+    cloudETag = "";                         // auch nach Netzfehler neu nachsehen
+    if (wache.status !== 412) return false;
+  }
+  return false;
+}
 // DER Schreibweg des Datenstands nach OneDrive (Fund 11-15). Alle Schreiber
 // (Speicherkern, Nachreichen in datenstandLaden, "Jetzt sichern") rufen ihn;
 // Andreas-Stand-Holen und Standwahl gehen ueber datenstandPersistieren() und
 // damit ebenfalls hierher. Rueckgabe true/false wie graphPutLeise.
 async function cloudStandSchreiben(stand) {
   if (typeof OD === "undefined") return false;
+  // Kopie: Nachreichen und "Jetzt sichern" geben das lebende Objekt herein, ein
+  // Haken waehrend des Hochladens aenderte sonst Stempel und Inhalt darunter.
+  stand = JSON.parse(JSON.stringify(stand));
   if (einst.abendKnopf) {
     if (fremderStand) return false;           // Frage steht aus
     // onedrive.js gibt keinen eTag her -> GET und Stempel vergleichen.
@@ -18665,7 +19033,7 @@ async function cloudStandSchreiben(stand) {
       return false;
     }
   }
-  const ok = await OD.graphPutLeise(OD_DATENSTAND(), stand);
+  const ok = await cloudSicherSchreiben(stand);
   if (ok) cloudStempelMerken(stand && stand.geaendert);   // nur nach Erfolg (S4, Fund 15)
   return ok;
 }
@@ -18965,7 +19333,33 @@ async function datenstandLaden() {
   // irgendetwas angefasst wird (v136). Gibt false zurueck, wenn hier Schluss
   // ist - entweder weil die Wahl schon umgesetzt wurde oder weil sie vertagt
   // wurde. In beiden Faellen darf der normale Weg NICHT weiterlaufen.
-  if (!(await standWahlKlaeren(kandidaten))) return;
+  // Fremder Stand in OneDrive und Eigenes hier: der laufende Stand kann neuer
+  // sein als der auf dem Geraet gespeicherte, dann zaehlt er.
+  let paar = kandidaten.find((p) => p[1] === "Gerät");
+  if (!paar && datenstand && cloudFremd(cloud)) {   // Geraetespeicher defekt: der laufende zaehlt
+    paar = [geraet = datenstand, "Gerät"];
+    kandidaten.push(paar);
+    kandidaten.sort((a, b) =>
+      String(b[0].geaendert || "").localeCompare(String(a[0].geaendert || "")));
+  }
+  if (paar && datenstand && String(datenstand.geaendert || "") > String(paar[0].geaendert || ""))
+    geraet = datenstand;
+  const konflikt = !einst.abendKnopf && standKonflikt(cloud, geraet);
+  if (konflikt) {
+    paar[0] = geraet;
+    kandidaten.sort((a, b) =>
+      String(b[0].geaendert || "").localeCompare(String(a[0].geaendert || "")));
+  }
+  if (cloud) konfliktOffen = konflikt;
+  if (!(await standWahlKlaeren(kandidaten, konflikt))) return;
+  // Gleicher Stand hier und dort ist auch gesehen: datenstandUebernehmen() lehnt ihn
+  // als "nicht neuer" ab, der Merker unten kaeme dann nie (Pruefung 23.12., Fund 1).
+  const gesehen = () => {
+    if (cloud && Array.isArray(cloud.marken) &&
+        (!cloudSync() || cloudFremd(cloud) || String(cloud.geaendert || "") > cloudSync().stempel))
+      cloudGesehen(cloud.geaendert);
+  };
+  if (cloud && datenstand && String(cloud.geaendert || "") === String(datenstand.geaendert || "")) gesehen();
   // Ab hier wird das globale Objekt angefasst - erst fragen, ob das gerade
   // erlaubt ist (v108). Wird abgelehnt, NICHTS weiter tun: ein idbSchreib()
   // wuerde sonst den alten Stand als den neuen wegschreiben.
@@ -18999,6 +19393,8 @@ async function datenstandLaden() {
     if (datenstand) { versionsSicherung(); autoBackupPruefen(); }
     return;
   }
+  // Erst jetzt gilt der Cloud-Stand als gesehen: er ist uebernommen oder aelter.
+  gesehen();
   if (datenstandQuelle !== "Gerät") {
     // Auch dieser Schreiber gehoert in die Kette (Codex 16.09., Fund 5).
     // Direkt davor hat datenstandUebernehmen() das globale Objekt ERSETZT
@@ -19273,6 +19669,8 @@ async function datenstandSichern(statusEl) {
   wolkeMerken(ok);
   statusEl.textContent = sicherungsText();
   banner(ok ? "Datenstand nach OneDrive gesichert."
+            : konfliktOffen || fremderStand
+            ? "Noch nicht gesichert: Erst entscheiden, welcher Stand gilt."
             : "Sichern fehlgeschlagen — bei OneDrive angemeldet?");
 }
 
@@ -19393,6 +19791,7 @@ async function laden() {
 
 document.getElementById("einstellungen").onclick = sheetEinstellungen;
 document.getElementById("info").onclick = sheetInfo;
+document.getElementById("hilfe").onclick = sheetHilfe;
 
 document.getElementById("zurueck").onclick = () => {
   // Eine Ebene hoch, nicht Browser-History: vorhersagbar bei Direktaufruf.
