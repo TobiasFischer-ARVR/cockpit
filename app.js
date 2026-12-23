@@ -10670,9 +10670,10 @@ function heuteKarte(p) {
   return karte;
 }
 // Leiste unten: fuenf Plaetze, die Andrea in den Einstellungen selbst belegt
-// (einst.leiste, nur Geraet). LEISTE sind alle waehlbaren Bereiche.
+// (einst.leiste, nur Geraet). LEISTE sind alle waehlbaren Bereiche von UGC; bei
+// Autorin ist die Leiste weg, die beiden Bereiche sind getrennt.
 const LEISTE = [
-  { id: "start", ziel: "#/", bild: "⌂", text: "Start" },
+  { id: "start", ziel: "#/ugc", bild: "⌂", text: "UGC" },
   { id: "pitch", ziel: "#/pitchliste", bild: "✉\uFE0E", text: "Pitchen" },
   { id: "auftrag", ziel: "#/kundenauftraege", bild: "✓", text: "Aufträge" },
   { id: "plan", ziel: "#/wochenplan", bild: "▦", text: "Plan" },
@@ -10681,7 +10682,6 @@ const LEISTE = [
   { id: "scanner", ziel: "#/scanner", bild: "⌕", text: "Scanner" },
   { id: "rechte", ziel: "#/nutzungsrechte", bild: "§", text: "Rechte" },
   { id: "pflege", ziel: "#/kundenpflege", bild: "♥\uFE0E", text: "Pflege" },
-  { id: "autorin", ziel: "#/buecher", bild: "✎", text: "Autorin" },
   { id: "cloud", ziel: "", bild: "☁\uFE0E", text: "OneDrive" },
 ];
 // Was die Kacheln frueher rot gemeldet haben: [Zeichen, Vorlesetext] oder null.
@@ -10705,7 +10705,8 @@ function leisteZeichnen() {
   if (!leiste) return;
   const h = location.hash;
   const da = LEISTE.find((x) => x.ziel && x.ziel === h) ||
-    LEISTE.find((x) => x.id === (h.startsWith("#/buecher/") ? "autorin" : "start"));
+    (h.startsWith("#/ugc/") ? LEISTE[0] : null);
+  document.body.classList.toggle("ohne-leiste", h.startsWith("#/buecher"));
   leiste.replaceChildren(...leisteSlots(einst.leiste, LEISTE.map((x) => x.id)).map((id) => {
     const x = LEISTE.find((y) => y.id === id);
     const k = el("button", x ? "" : "frei");
@@ -10744,14 +10745,35 @@ function oneDriveTippen() {
   OD.anmelden();
 }
 
-// Startseite ohne Kennzahlen (frisches Geraet): Weg zur Anmeldung, sonst Henne-Ei.
-function renderOhneDaten() {
-  kopfzeile("UGC KPI-Dashboard", false);
+// Cockpit = erste Seite: UGC und Autorin sind zwei getrennte Bereiche, dahinter der
+// Rest (Tobias 23.12.). Braucht keinen Snapshot, sonst kommt man auf einem frischen
+// Geraet nie an die OneDrive-Anmeldung (Henne-Ei).
+function renderCockpit() {
+  kopfzeile("Cockpit", false);
   const c = document.getElementById("inhalt");
   c.innerHTML = "";
   startWarnungen(c);
-  heuteAnhaengen(c);
-  weitereKacheln(c);
+  const liste = el("div", "karten");
+  const karte = (titel, text, tun, leer) => {
+    const k = el("div", "karte menue-karte" + (leer ? " leer" : ""));
+    k.append(el("div", "titel", titel), el("div", "kontext", text));
+    k.onclick = tun;
+    liste.append(k);
+  };
+  const konto = odKonto();
+  const ohneDatei = "Angemeldet, aber keine snapshot.json im Datenbank-Ordner";
+  karte("UGC", snap ? `KPI-Dashboard · ${snap.zeitraeume[0].marken.length} Marken`
+    : konto ? ohneDatei : "Keine Daten — erst bei OneDrive anmelden", () => { location.hash = "#/ugc"; }, !snap);
+  karte("Autorin", "Buchprojekte · Marketing · Buchblogger", () => { location.hash = "#/buecher"; });
+  karte("OneDrive", konto ? `Verbunden als ${konto.name || konto.username}`
+    : typeof OD !== "undefined" && OD.fehler() ? "Fehler: " + OD.fehler()
+    : "Nicht verbunden — antippen zum Anmelden", oneDriveTippen, !konto);
+  const montag = wpHeuteMontag();
+  const wp = datenstand ? wpDaten(datenstand) : null, w = wp && wp.wochen[montag];
+  karte("Wochenplan", `KW ${wpKw(montag).kw} · ` + (!wp ? "braucht den Datenstand"
+    : w ? wpOffenZahl(w, wp.abschnitte) + " offen" : "noch nicht angelegt"),
+    () => leisteTippen(LEISTE.find((x) => x.id === "plan")), !wp);
+  c.append(liste);
 }
 
 function startWarnungen(c) {
@@ -10895,29 +10917,6 @@ function kachelnAnhaengen(c) {
       : "Noch keine"));
   bestand.onclick = () => { location.hash = "#/kundenpflege"; };
   c.append(bestand);
-  weitereKacheln(c);
-}
-// Bis 23.12. auf der eigenen Startseite. Brauchen keinen Snapshot: ohne Daten sind
-// sie der einzige Weg zur Anmeldung (Henne-Ei auf frischem Geraet).
-function weitereKacheln(c) {
-  const kachel = (art, titel, text, tun, leer) => {
-    const k = el("div", "karte block zugang" + (leer ? " leer" : ""));
-    const kopf = el("div", "kopf");
-    kopf.append(el("span", "pill", art));
-    k.append(kopf, el("div", "titel", titel), el("div", "kontext", text));
-    k.onclick = tun;
-    c.append(k);
-  };
-  const oeffnen = (id) => () => leisteTippen(LEISTE.find((x) => x.id === id));
-  const montag = wpHeuteMontag();
-  const wp = datenstand ? wpDaten(datenstand) : null, w = wp && wp.wochen[montag];
-  kachel("Woche", "Wochenplan", `KW ${wpKw(montag).kw} · ` + (!wp ? "braucht den Datenstand"
-    : w ? wpOffenZahl(w, wp.abschnitte) + " offen" : "noch nicht angelegt"), oeffnen("plan"), !wp);
-  kachel("Bücher", "Autorin", "Buchprojekte · Marketing · Buchblogger", oeffnen("autorin"));
-  const konto = odKonto();
-  kachel("Speicher", "OneDrive", konto
-    ? (snap ? `Verbunden als ${konto.name || konto.username}` : "Angemeldet, aber keine snapshot.json im Datenbank-Ordner")
-    : OD.fehler() ? "Fehler: " + OD.fehler() : "Nicht verbunden — antippen zum Anmelden", oeffnen("cloud"), !konto);
 }
 
 // Einstellungen, Reiter "Menü": fuenf Plaetze, dahin zieht Andrea ihre Bereiche.
@@ -11001,7 +11000,7 @@ function menueEinstellung() {
   zeichnen();
   return abschnitt("Menüleiste", el("div", "stand", "Zieh ein Menü auf einen der fünf Plätze. Antippen geht auch. " +
     "Zum Entfernen wieder herausziehen oder antippen."), box,
-    erklaerung("Menüleiste", "Gilt nur für dieses Gerät. Alle Bereiche erreichst du auch über die Kacheln auf der Startseite."));
+    erklaerung("Menüleiste", "Gilt nur für dieses Gerät. Alle Bereiche erreichst du auch über die Kacheln in „UGC“."));
 }
 
 // Beweis-Sheet fuer den OneDrive-Zugang: listet die oberste Ordner-Ebene.
@@ -11126,7 +11125,7 @@ function kartenRot(liste) {
 }
 
 function renderUgc() {
-  kopfzeile("UGC KPI-Dashboard", false);
+  kopfzeile("UGC KPI-Dashboard", true);
   const c = document.getElementById("inhalt");
   c.innerHTML = "";
   const z = zeitraum();
@@ -11865,7 +11864,8 @@ function preislisteDrucken(preise) {
 // ---------------------------------------------------- Autorin (Andrea 23.12.)
 // EIGENE Datenbank, nicht im datenstand (Tobias 23.12.): Buchprojekte,
 // Marketing und Buchblogger haben mit den UGC-Kennzahlen nichts zu tun.
-// Auf dem Geraet IndexedDB "autorin", in OneDrive autorin.json neben dem Datenstand.
+// Auf dem Geraet IndexedDB "autorin", in OneDrive autorin.json im eigenen
+// Ordner "Autorin" neben "UGC" (Tobias 23.12.: auch die Daten getrennt).
 // shortcut: keine eigenen Tages-Sicherungen, aeltere Fassungen nur ueber den
 // Versionsverlauf von OneDrive. Nachruesten, wenn Andrea den Bereich fest nutzt.
 let autorin = null;
@@ -11898,7 +11898,17 @@ async function autorinSpeichern() {
   catch (_) { banner("⚠ Nicht gespeichert — bitte noch einmal versuchen."); return; }
   autorinAbgleich();
 }
-const OD_AUTORIN = () => datenBasis() + "/autorin.json:/content";
+const AUTORIN_ORDNER = () => datenBasis().replace(/\/(?:UGC\/App\/)?[^/]+$/, "/Autorin");
+const OD_AUTORIN = () => AUTORIN_ORDNER() + "/autorin.json:/content";
+// Graph legt fehlende Ordner beim PUT nicht an. 409 = gibt es schon, wird nie ersetzt.
+async function autorinOrdnerAnlegen() {
+  const eltern = AUTORIN_ORDNER().replace(/\/Autorin$/, "");
+  const r = await OD.graphRoh(eltern.endsWith("root:") ? "/me/drive/root/children" : eltern + ":/children", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Autorin", folder: {}, "@microsoft.graph.conflictBehavior": "fail" }) });
+  return Boolean(r && (r.ok || r.status === 409));
+}
 let autorinOffen = true;    // noch nicht mit OneDrive verglichen
 let autorinProblem = "";
 let autorinFremdNein = "";  // Konto, in das die Daten nicht sollen (bis zum Neustart)
@@ -11968,7 +11978,7 @@ async function autorinAbgleichEinmal(nochmal) {
           "OneDrive — " + zeile(cloud) + "\nDieses Gerät — " + zeile(autorin) + "\n\n" +
           "Die andere Fassung wird vorher in OneDrive gesichert.\n\n" +
           "OK = Fassung aus OneDrive nehmen\nAbbrechen = Fassung dieses Geräts behalten");
-        const kopie = await sicherungSchreiben(datenBasis() + "/cockpit-autorin-" +
+        const kopie = await sicherungSchreiben(AUTORIN_ORDNER() + "/cockpit-autorin-" +
           lokalIso().slice(0, 19).replace("T", "-").replace(/:/g, "") + ".json:/content", nimmCloud ? autorinOhneSync(autorin) : cloud);
         if (!kopie.ok) { autorinProblem = "Zwei Fassungen, Sicherung nicht möglich. Es wurde nichts ersetzt."; return; }
         // Waehrend des Wartens weitergearbeitet: nichts tauschen, neu vergleichen.
@@ -11994,6 +12004,10 @@ async function autorinAbgleichEinmal(nochmal) {
       autorinProblem = "Nur auf diesem Gerät. Die Daten gehören zu einem anderen OneDrive-Konto.";
       return;
     }
+  }
+  if (!eTag && !(await autorinOrdnerAnlegen())) {
+    autorinProblem = "Noch nicht in OneDrive gesichert, der Ordner „Autorin“ ließ sich nicht anlegen.";
+    return;
   }
   const stand = autorinOhneSync(autorin);
   await merken(eTag, sync ? sync.stand : "", stand.geaendert);
@@ -12321,7 +12335,7 @@ function sheetAutKoop(k, titel) {
 }
 
 function renderFehler() {
-  kopfzeile("Cockpit", false);
+  kopfzeile("Cockpit", true);
   const c = document.getElementById("inhalt");
   c.innerHTML = "";
   c.append(el("div", "leerzustand",
@@ -12349,7 +12363,7 @@ function render() {
     // Ohne Daten muss die Startseite erreichbar bleiben, sonst kommt man
     // nie an die OneDrive-Anmeldung (Henne-Ei auf frischem Geraet).
     if (location.hash && location.hash !== "#/") { renderFehler(); return; }
-    renderOhneDaten(); return;
+    renderCockpit(); return;
   }
   const h = location.hash;
   if (h.startsWith("#/ugc/")) {
@@ -12368,8 +12382,10 @@ function render() {
     renderScanner();
   } else if (h === "#/preise") {
     renderPreise();
-  } else {
+  } else if (h === "#/ugc") {
     renderUgc();
+  } else {
+    renderCockpit();
   }
 }
 
@@ -20067,8 +20083,10 @@ document.getElementById("hilfe").onclick = sheetHilfe;
 
 document.getElementById("zurueck").onclick = () => {
   // Eine Ebene hoch, nicht Browser-History: vorhersagbar bei Direktaufruf.
-  // Alle Bereiche haengen seit der Leiste (23.12.) direkt unter der Startseite.
-  location.hash = location.hash.startsWith("#/buecher/") ? "#/buecher" : "#/";
+  // Alles, was hier nicht steht, haengt unter UGC.
+  const h = location.hash;
+  location.hash = h.startsWith("#/buecher/") ? "#/buecher"
+    : ["#/ugc", "#/buecher", "#/wochenplan"].includes(h) ? "#/" : "#/ugc";
 };
 window.addEventListener("hashchange", render);
 // Nach dem (asynchronen) MSAL-Start einmal neu laden + rendern: die

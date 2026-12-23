@@ -985,6 +985,8 @@ span.wp-ab-name { padding: 8px 4px; font-weight: 600; }
 .preis-gruppe > .abschnitt { margin-top: 0; }
 /* Leiste unten (23.12.): fuenf Plaetze, belegt in den Einstellungen */
 body { --leiste: calc(58px + env(safe-area-inset-bottom, 0px)); padding-bottom: var(--leiste); }
+body.ohne-leiste { --leiste: env(safe-area-inset-bottom, 0px); }
+.ohne-leiste #leiste { display: none; }
 #leiste { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: var(--leiste); display: flex;
   padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--panel); border-top: 1px solid var(--rand); }
 #leiste button { flex: 1 1 0; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: center;
