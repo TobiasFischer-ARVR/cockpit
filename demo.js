@@ -56,7 +56,7 @@
   const daten = () => ({
     format: 1, geaendert: new Date().toISOString(), geaendert_von: "demo",
     marken: LISTE.map(([name, rating, kategorie, events, p, mehr]) => ({
-      name, quelle: "", gruppe: rating, kerninfos: {}, events,
+      name, quelle: "", gruppe: rating && rating + " Brands", kerninfos: {}, events,
       pitchliste: p && { rating, kategorie: p.kat || kategorie, status: "",
         letzter_kontakt: events.length ? events[events.length - 1].datum : "",
         naechste_aktion: events.length ? "Follow up" : "Pitch",
@@ -64,7 +64,7 @@
       brandrating: { status: events.length ? "Kontaktiert" : "Neu", kategorie,
         brandfit: "⭐⭐⭐", begeisterung: "❤️❤️❤️", erfolgschance: "⭐⭐⭐",
         rating, brandbook: p ? "✔️" : "", notizen: "", ...mehr },
-    })).concat({ name: "Beispiel Kaffeerösterei", quelle: "", gruppe: "A", kerninfos: {}, events: [pitch(40)],
+    })).concat({ name: "Beispiel Kaffeerösterei", quelle: "", gruppe: "A Brands", kerninfos: {}, events: [pitch(40)],
       pitchliste: { rating: "A", kategorie: "Food", status: "", letzter_kontakt: vor(40), naechste_aktion: "",
         datum_naechste_aktion: "", zaehler: "0", kooperation: "" },
       brandrating: { status: "Kontaktiert", kategorie: "Food", brandfit: "⭐⭐⭐⭐", begeisterung: "❤️❤️❤️❤️",

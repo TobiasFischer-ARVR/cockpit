@@ -335,9 +335,13 @@ function kpiZeitraum(historien, von, bis) {
   gesamt.gespr_kohorte = kohorte.gespraeche;
   gesamt.gespr_abgeschlossen = kohorte.abgeschlossen;
   for (const k of KPI_SUMMEN) gesamt[k] = 0;
-  const marken = [];
+  // ruhig = ohne Aktivitaet im Zeitraum. Zaehlt nirgends mit, steht aber in der
+  // Markenliste der Startseite (Tobias 23.12.: immer alle Marken zeigen).
+  const marken = [], ruhig = [];
+  const leer = { kontaktiert: false };
+  for (const k of KPI_SUMMEN) leer[k] = 0;
   for (const { marke, ereignisse } of historien) {
-    // C7: VOR dem continue - ein Auftrag ohne Pitch zaehlt auch in einem
+    // C7: VOR der Pruefung auf Aktivitaet - ein Auftrag ohne Pitch zaehlt auch in einem
     // Monat, in dem die Marke sonst nichts hatte (Tobias 31.10.).
     for (const a of abschluesse(marke)) {
       const d = eventDatum(a);
@@ -349,8 +353,8 @@ function kpiZeitraum(historien, von, bis) {
       const d = eventDatum(a);
       if (d >= von && d <= bis) gesamt.umsatzBehalten += a.umsatz;
     }
-    const k = kpiMarke(ereignisse, von, bis, marke);
-    if (!k) continue;
+    const aktiv = kpiMarke(ereignisse, von, bis, marke);
+    const k = aktiv || leer;
     if (k.kontaktiert) gesamt.marken++;
     for (const feld of KPI_SUMMEN) gesamt[feld] += k[feld];
     // `gruppe` ist der ORDNERNAME der Word-Datei, und die Gruppenliste auf
@@ -380,7 +384,7 @@ function kpiZeitraum(historien, von, bis) {
     // liegt. Rating und Ordner duerfen auseinanderlaufen (Landpark,
     // urbanjngl am 11.09.) - ein Filter namens "Rating" muss die Bewertung
     // nehmen, sonst versteckt er genau diese Faelle.
-    marken.push({ name: marke.name, quelle: marke.quelle || "",
+    (aktiv ? marken : ruhig).push({ name: marke.name, quelle: marke.quelle || "",
                   rating: marke.brandrating
                     ? String(marke.brandrating.rating || "").trim() : "",
                   // D1-D3 bleiben in der Uebersicht EINE Gruppe "D Brands"
@@ -388,7 +392,7 @@ function kpiZeitraum(historien, von, bis) {
                     ? bookOrdnerName(marke.bookordner)
                     : (marke.gruppe || "")).replace(/^(D Brands)\/D[1-3]$/, "$1"), ...k });
   }
-  return { gesamt, marken };
+  return { gesamt, marken, ruhig };
 }
 
 // Schreibt die frisch gerechneten Werte IN den geladenen Snapshot.
@@ -420,10 +424,11 @@ function kpiNachrechnen() {
   // Abschlussquote aus Gespraechen entfallen (Kohorte in kpiZeitraum).
   snap.zeitraeume.forEach((z, i) => {
     if (i === 0 && juengste > datumWert(z.ende)) z.ende = isoZuDe(juengste);
-    const { gesamt, marken } = kpiZeitraum(historien, datumWert(z.start),
+    const { gesamt, marken, ruhig } = kpiZeitraum(historien, datumWert(z.start),
                                                       datumWert(z.ende));
     z.gesamt = gesamt;
     z.marken = marken;
+    z.ruhig = ruhig;
   });
   // Neue Monate legt diese Rechnung nicht an - das macht seit S1
   // zeitraeumeAusDatenstand(), aufgerufen in laden(). Bis dahin galt:
@@ -2668,11 +2673,16 @@ function monate() {
 // die Kennzahlen-Kacheln zaehlen weiter ueber alle Marken.
 // Die Liste wird HIER gerechnet, nicht als Konstante oben: BOOK_ORDNER steht
 // weiter unten in der Datei und waere beim Laden noch nicht da (Absturz).
+// Alle Marken der Startseite: aktive zuerst, dann die ruhigen nach Name.
+function markenAlle(z) {
+  return z.marken.concat((z.ruhig || []).slice().sort((a, b) => nameVgl(a.name, b.name)));
+}
 function gruppenMap(z) {
   const map = new Map();
   const kundenGruppen = BOOK_ORDNER.filter((o) => !istRatingOrdner(o)).map(bookOrdnerName);
   for (const m of z.marken) {
-    const g = m.gruppe || "Sonstige";
+    // Ohne Word-Datei gibt es keinen Ordner, dann ordnet das Rating ein.
+    const g = m.gruppe || (m.rating ? bookOrdnerName(m.rating) : "Ohne Rating");
     if (kundenGruppen.includes(g) ||
         imKundenbereich(datenstand && markeZuName(m.name))) continue;
     if (!map.has(g)) map.set(g, []);
@@ -2863,15 +2873,18 @@ function kpiKacheln(gesamt) {
   return block;
 }
 
+function quelleText(m) {
+  return m.quelle ? `Quelle: ${m.quelle}.docx` : "Nicht aus Word eingelesen";
+}
 function markenKarte(m) {
   const karte = el("div", "karte" + (m.kontaktiert ? "" : " leer"));
   const kopf = el("div", "kopf");
-  kopf.append(el("span", null, m.gruppe || "Sonstige"),
-              el("span", null, m.kontaktiert ? "Kontaktiert" : "Nur Antwort"));
+  kopf.append(el("span", null, m.gruppe || "Ohne Ordner"),
+              el("span", null, m.kontaktiert ? "Kontaktiert" : m.antworten ? "Nur Antwort" : "Ohne Aktivität"));
   karte.append(kopf, el("div", "titel", m.name),
     el("div", "kontext",
       `Follow-ups: ${m.followups} · Antworten: ${m.antworten} (${m.ant_gespraech || 0} Gespräch, ${m.ant_interesse || 0} Interesse) · Nach Erstkontakt: ${m.nach_erstkontakt}`),
-    el("div", "fuss", `Quelle: ${m.quelle}.docx`
+    el("div", "fuss", quelleText(m)
       + (bookGeaendert.has(m.name) ? " · ⭳ noch nicht gelesen" : "")));
   karte.classList.add("tippbar");
   karte.onclick = () => markeFrischOeffnen(m, sheetHistorie);
@@ -2887,7 +2900,7 @@ function gruppenBlock(name, marken) {
               el("span", "badge" + (marken.length >= 5 ? " voll" : ""),
                  String(marken.length)));
   block.append(kopf, el("div", "titel", name),
-    el("div", "kontext", marken.map((m) => m.name).join(", ")));
+    el("div", "kontext namen", marken.map((m) => m.name).join(", ")));
   block.onclick = () => { location.hash = "#/ugc/" + encodeURIComponent(name); };
   return block;
 }
@@ -3468,7 +3481,7 @@ async function bookOeffnen(quelle, btn, m) {
 function sheetHistorie(m) {
   const wrap = el("div");
   wrap.append(el("div", "kontext",
-    `${m.gruppe || "Sonstige"} · Quelle: ${m.quelle}.docx`));
+    `${m.gruppe || "Ohne Ordner"} · ${quelleText(m)}`));
   wrap.append(markenDetails(m.quelle, false, m));
   zuReitern(wrap, "reiterFirma");
   sheetOeffnen(m.name, wrap);
@@ -10975,7 +10988,7 @@ function filterZeilen(neuzeichnen, alles) {
     const ratings = [...new Set([
       ...Object.values(snap.kerninfos || {})
         .map((k) => String(k["Rating (A-D)"] || "").trim()),
-      ...(((snap.zeitraeume || [])[0] || {}).marken || [])
+      ...markenAlle(zeitraum())
         .map((m) => String(m.rating || "").trim()),
     ].filter(Boolean))].sort();
     if (ratings.length > 1) {
@@ -11004,24 +11017,18 @@ function renderUgc() {
   const c = document.getElementById("inhalt");
   c.innerHTML = "";
   const z = zeitraum();
-  const alleMarken = snap.zeitraeume[0].marken.length;
+  const marken = markenAlle(z);   // immer alle, auch ohne Aktivitaet
 
   startWarnungen(c);
   if (snap.zeitraeume.length > 1) c.append(chipZeile());
-  // Pflicht-Hinweis (Briefing Abschnitt 5): Gefiltertes wird gezaehlt,
-  // sonst haelt man die Ansicht fuer vollstaendig.
-  const hinweis = zi > 0 && z.marken.length < alleMarken
-    ? ` · ${alleMarken - z.marken.length} von ${alleMarken} Marken ohne Aktivität ausgeblendet`
-    : "";
   c.append(el("div", "stand",
-    `${z.label}: ${z.start} – ${z.ende} · ${snap.quelldateien} Dateien · Stand ${snap.erzeugt.replace("T", " ")}${hinweis}`));
+    `${z.label}: ${z.start} – ${z.ende} · ${snap.quelldateien} Dateien · Stand ${snap.erzeugt.replace("T", " ")}`));
   c.append(kpiKacheln(z.gesamt));
   heuteAnhaengen(c);
   c.append(el("div", "abschnitt", "Marken"));
 
-  if (!z.marken.length) {
-    // C7 (Codex R1 #2): "Pitch-" - ein Monat nur mit Abschluss ist nicht leer.
-    c.append(el("div", "leerzustand", "Keine Pitch-Aktivität in diesem Zeitraum."));
+  if (!marken.length) {
+    c.append(el("div", "leerzustand", "Noch keine Marken."));
     return;
   }
 
@@ -11048,10 +11055,10 @@ function renderUgc() {
     rumpf.innerHTML = "";
     const az = bookAenderungZeile();
     if (az) rumpf.append(az);
-    const sichtbar = z.marken.filter(markenFilter);
+    const sichtbar = marken.filter(markenFilter);
     if (markenFilterAktiv()) {
       rumpf.append(el("div", "stand",
-        `${sichtbar.length} von ${z.marken.length} Marken entsprechen den Filtern`));
+        `${sichtbar.length} von ${marken.length} Marken entsprechen den Filtern`));
     }
     if (!sichtbar.length) {
       rumpf.append(el("div", "leerzustand", "Nichts passt zu den Filtern."));
@@ -11073,10 +11080,10 @@ function renderGruppe(name) {
   c.innerHTML = "";
 
   const z = zeitraum();
-  const alleG = gruppenMap(z).get(name) || [];
+  const alleG = gruppenMap({ marken: markenAlle(z) }).get(name) || [];
   if (!alleG.length) {
     c.append(el("div", "leerzustand",
-      `Gruppe "${name}" hat im Zeitraum "${z.label}" keine Einträge.`));
+      `Gruppe "${name}" hat keine Einträge.`));
     return;
   }
 
