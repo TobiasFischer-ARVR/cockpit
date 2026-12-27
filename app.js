@@ -19472,6 +19472,16 @@ async function fremdenStandKlaeren(cloud, geraet) {
     versionsSicherung(); autoBackupPruefen();
     return true;
   }
+  // Wegwischen zaehlt bei confirm() wie Abbrechen (27.12., Punkt 91): ueberschrieben
+  // wird nur nach einem ausdruecklichen OK, sonst vertagen - nichts nach OneDrive.
+  if (!confirm("Wirklich OneDrive mit dem Stand dieses Geräts überschreiben?\n\n" +
+      "OK = überschreiben (Andreas Datei wird vorher gesichert)\n" +
+      "Abbrechen = nichts ändern, beim nächsten Öffnen wieder fragen")) {
+    if (!datenstand) geraetEinsetzen(geraet);
+    logZeile("stand-fremd-vertagt", { ...logMehr({ cloud: cloud.geaendert }) });
+    banner("Nichts geändert. Die Frage kommt beim nächsten Öffnen wieder.");
+    return true;                      // fremderStand bleibt gesetzt
+  }
   // Abbrechen (Fund 12): Andreas Datei zuerst sichern, dann AUSDRUECKLICH den
   // Geraetestand setzen (kein Altersvergleich) und OneDrive damit ueberschreiben.
   const kopie = "cockpit-verworfen-onedrive-" +
