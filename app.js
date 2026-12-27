@@ -4905,7 +4905,8 @@ function kategorienPlan(marken) {
     const alt = kategorieVon(m), neu = kategorieNeu(alt);
     const kopie = m.pitchliste ? m.pitchliste.kategorie || "" : neu;
     return { m, alt, neu, kopie, premium: [alt, kopie].some((x) => /\(premium\)$/i.test(x.trim())) };
-  }).filter((x) => x.alt !== x.neu || x.kopie !== x.neu);
+  // Premium ohne Brand Rating hat keinen Platz fuer den Merker: Kategorie bleibt (Codex 27.12., Fund 6)
+  }).filter((x) => (x.alt !== x.neu || x.kopie !== x.neu) && !(x.premium && !x.m.brandrating));
 }
 function kategorienUmstellen(plan) {
   for (const x of plan) {
