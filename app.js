@@ -19431,13 +19431,17 @@ function fremdFrageText(cloud, geraet) {
     return t ? t.slice(8, 10) + "." + t.slice(5, 7) + ". " + t.slice(11, 16) : "?";
   };
   const zahl = (st) => ((st && st.marken) || []).length;
-  return "In OneDrive liegt ein anderer Stand als zuletzt auf diesem Gerät." +
+  // Markenzahl vorn, kein "neuer/aelter": das Datum ist nur das letzte Speichern
+  // (Tobias 27.12.: ein frisch hochgeladener Stand wirkte "aelter").
+  return "In OneDrive liegt ein anderer Stand als in der App auf diesem Handy." +
     "\n\n" +
-    "OneDrive — " + zeit(cloud) + " · " + zahl(cloud) + " Marken\n" +
-    "Dieses Gerät — " + zeit(geraet) + " · " + zahl(geraet) + " Marken\n\n" +
-    "OK = Andreas Stand holen und alle Brand-Books neu lesen (dein Stand " +
-    "wird vorher gesichert)\n" +
-    "Abbrechen = mit dem Stand dieses Geräts weiterarbeiten. OneDrive wird " +
+    "OneDrive: " + zahl(cloud) + " Marken (zuletzt gespeichert " + zeit(cloud) + ")\n" +
+    "App auf diesem Handy: " + zahl(geraet) + " Marken (zuletzt gespeichert " + zeit(geraet) + ")\n\n" +
+    "Das Datum zeigt nur das letzte Speichern, nicht wie aktuell die Daten sind. " +
+    "Hast du gerade Andreas Ordner hochgeladen? Dann OK.\n\n" +
+    "OK = Stand aus OneDrive holen und alle Brand-Books neu lesen (der Stand " +
+    "der App wird vorher gesichert)\n" +
+    "Abbrechen = mit dem Stand der App weiterarbeiten. OneDrive wird " +
     "damit überschrieben, Andreas Datei vorher gesichert.";
 }
 // Die Start-Frage selbst. true = datenstandLaden ist fertig (beantwortet
@@ -19474,7 +19478,7 @@ async function fremdenStandKlaeren(cloud, geraet) {
   }
   // Wegwischen zaehlt bei confirm() wie Abbrechen (27.12., Punkt 91): ueberschrieben
   // wird nur nach einem ausdruecklichen OK, sonst vertagen - nichts nach OneDrive.
-  if (!confirm("Wirklich OneDrive mit dem Stand dieses Geräts überschreiben?\n\n" +
+  if (!confirm("Wirklich OneDrive mit dem Stand der App auf diesem Handy überschreiben?\n\n" +
       "OK = überschreiben (Andreas Datei wird vorher gesichert)\n" +
       "Abbrechen = nichts ändern, beim nächsten Öffnen wieder fragen")) {
     if (!datenstand) geraetEinsetzen(geraet);
