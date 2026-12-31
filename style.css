@@ -975,6 +975,7 @@ span.wp-ab-name { padding: 8px 4px; font-weight: 600; }
 
 /* Preiskalkulation und Autorin (Andrea 23.12.) */
 .preis-zeile { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.preis-zeile[hidden] { display: none; }
 .preis-zeile > span { flex: 1; }
 .preis-zeile > .chip { min-width: 44px; font-size: 18px; }
 .preis-zeile > button + b { min-width: 24px; text-align: center; }
@@ -983,6 +984,9 @@ span.wp-ab-name { padding: 8px 4px; font-weight: 600; }
 .preis-gruppe { border: 1px solid var(--rand); border-left: 4px solid var(--akzent, #4f7fe0); border-radius: 14px;
   padding: 12px 14px; margin-bottom: 18px; }
 .preis-gruppe > .abschnitt { margin-top: 0; }
+/* Ergebnis so hoch wie sein Inhalt, mit Luft zur Summe (Andrea 31.12.: lief optisch in die Gesamt-Kachel) */
+.preis-ergebnis { border: 1px dashed var(--text-leise); border-radius: var(--radius-m); background: var(--panel); padding: 4px 15px; margin: 14px 0 18px; }
+.preis-zeile > .feld.preis-name { flex: 1 1 auto; width: auto; text-align: left; }
 /* Leiste unten (23.12.): fuenf Plaetze, belegt in den Einstellungen */
 body { --leiste: calc(58px + env(safe-area-inset-bottom, 0px)); padding-bottom: var(--leiste); }
 body.ohne-leiste { --leiste: env(safe-area-inset-bottom, 0px); }
@@ -1046,8 +1050,7 @@ body.ohne-leiste { --leiste: env(safe-area-inset-bottom, 0px); }
   #druck .druck-summe td { font-size: 16pt; font-weight: 800; border: 0; padding-top: 4mm; }
   .druck-kopf { display: flex; justify-content: space-between; align-items: center; }
   .druck-kopf img { height: 22mm; }
-  .druck-entwurf { border: 2px solid #b4505c; color: #b4505c; font-weight: 800; letter-spacing: .12em; padding: 1mm 4mm; border-radius: 6px; }
-  .druck-pakete { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+  .druck-pakete { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin: 6mm 0 3mm; }
   .druck-pakete > div { background: rgba(255,255,255,.65); border: 1px solid rgba(45,82,136,.26); border-radius: 14px; padding: 4mm; font-size: 9.5pt; }
   .druck-pakete > .druck-tipp { background: #1f3a63; color: #fff; }
   .druck-pakete em { font: 400 20pt Satisfy, cursive; display: block; }

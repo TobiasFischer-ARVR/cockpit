@@ -885,7 +885,7 @@ function kopfzeile(titel, zurueckSichtbar) {
 // Persoenlicher Stil (Andrea), pro Geraet in localStorage. Kein Sync -
 // Geschmackssache gehoert aufs Geraet, nicht in die Daten.
 
-const APP_VERSION = "v237"; // im Gleichschritt mit CACHE in service-worker.js pflegen
+const APP_VERSION = "v238"; // im Gleichschritt mit CACHE in service-worker.js pflegen
 
 const EINST_KEY = "cockpit-einst";
 let einst = {};
@@ -10858,8 +10858,7 @@ function kachelnAnhaengen(c) {
   const preisKopf = el("div", "kopf");
   preisKopf.append(el("span", "pill", "Angebot"));
   preisK.append(preisKopf, el("div", "titel", "Preiskalkulation"),
-    el("div", "kontext", preiseEcht() ? "Preis berechnen, Angebot als PDF"
-      : "Platzhalter-Preise, bitte anpassen"));
+    el("div", "kontext", "Preis berechnen, Angebot als PDF"));
   preisK.onclick = () => { location.hash = "#/preise"; };
   c.append(preisK);
 
@@ -11227,39 +11226,55 @@ function renderGruppe(name) {
 }
 
 // ------------------------------------------------ Preiskalkulation (Andrea 23.12.)
-// Gerechnet wird in Cent. Die Zahlen sind PLATZHALTER, bis Andrea ihre
-// Preisliste speichert (datenstand.preise).
+// Gerechnet wird in Cent. Aufbau nach Andreas Preisliste Q1/2027 (Tobias 31.12.):
+// Grundpreis je Videolaenge, Paket = Rabattstufe nach Anzahl Videos.
 const PREISE_STD = {
+  laengen: [
+    { name: "bis 15 Sekunden", cent: 10000 },
+    { name: "bis 30 Sekunden", cent: 16000 },
+    { name: "bis 60 Sekunden", cent: 22000 }],
+  // ab = ab so vielen Videos, rabatt in % auf den Grundpreis der Videos
   pakete: [
-    { name: "Kurzgeschichte", videos: 1, cent: 22000, text: "Ein Hook, eine Geschichte. Ideal, um UGC zu testen." },
-    { name: "Novelle", videos: 3, cent: 59000, text: "Drei Einstiege, eine Botschaft. So siehst du, was am besten läuft." },
-    { name: "Roman", videos: 5, cent: 89000, text: "Eine Serie mit rotem Faden. Für Marken, die regelmäßig testen." }],
+    { name: "Kurzgeschichte", ab: 1, rabatt: 0, text: "Ein Hook, eine Geschichte. Ideal, um UGC zu testen." },
+    { name: "Novelle", ab: 3, rabatt: 10, text: "Drei Einstiege, eine Botschaft. So siehst du, was am besten läuft." },
+    { name: "Roman", ab: 5, rabatt: 15, text: "Eine Serie mit rotem Faden. Für Marken, die regelmäßig testen." }],
   // prozent null = "nach Absprache"
   nutzung: [
-    { name: "Eigene Kanäle", prozent: 0 },
-    { name: "Werbeanzeige bis 3 Monate", prozent: 30 },
-    { name: "Werbeanzeige bis 12 Monate", prozent: 60 },
-    { name: "Werbeanzeige dauerhaft", prozent: null }],
+    { name: "Organisch unbegrenzt, Paid Ads 3 Monate", prozent: 0 },
+    { name: "Paid Ads: Verlängerung um 3 Monate", prozent: 30 },
+    { name: "Paid Ads: Verlängerung um 6 Monate", prozent: 50 },
+    { name: "Paid Ads: Verlängerung um 12 Monate", prozent: 100 }],
+  // cent = fester Preis; prozent = Aufschlag auf den Grundpreis, Wert waehlt Andrea
+  // im Rechner (bis = obere Grenze, nur zur Anzeige)
   extras: [
-    { name: "Zweiter Einstieg", cent: 4000, menge: true },
-    { name: "Ungeschnittenes Material", cent: 6000 },
-    { name: "Nur das Skript", cent: 9000 },
-    { name: "Fünf Produktfotos", cent: 12000 },
-    { name: "Englische Untertitel", cent: 3000 }],
+    { name: "Untertitel", cent: 2000, menge: true },
+    { name: "Extra Hook oder CTA", cent: 3000, menge: true },
+    { name: "B-Rolls (3 Clips)", cent: 5000, menge: true },
+    { name: "Produktfotos (3 Fotos)", cent: 10000, menge: true },
+    { name: "Partnership Ads", cent: 10000 },
+    { name: "Rohmaterial", prozent: 80, bis: 150 },
+    { name: "Exklusivität (3 Monate, eine Branche)", prozent: 40 }],
   // Tage, null = steht nicht auf dem Angebot
   gueltigTage: 14,
   zahlTage: 14,
   hinweis: "",
 };
-const PREISE_IMMER = "Idee und Skript · Dreh, Schnitt und Untertitel · eine Runde Änderungen · " +
-  "Nutzung auf euren eigenen Kanälen · Hochformat, andere Formate gern";
+const PREISE_IMMER = "Individuelle Skripterstellung und -bearbeitung · Videodreh und Schnitt · 1 Revision · " +
+  "Unbegrenzte organische Nutzungsrechte · 3 Monate Nutzungsrechte für Paid Ads";
 const PREISE_MAX_VIDEOS = 20;
 
-function preiseDaten() { return (datenstand && datenstand.preise) || PREISE_STD; }
-// Erst "Preise aendern" macht aus Platzhaltern echte Preise. Wer nur die
-// Kategorien umbaut, behaelt den Hinweis und "ENTWURF" auf dem PDF.
-function preiseEcht() {
-  return Boolean(datenstand && datenstand.preise && !datenstand.preise.platzhalter);
+// Alter Aufbau (Festpreis je Paket, bis v237): Preise kommen aus Andreas neuer Liste,
+// nur Fristen und Hinweis bleiben (Andrea hatte keine gespeichert, Testordner 31.12.).
+function preiseDaten() {
+  const p = datenstand && datenstand.preise;
+  if (!p) return PREISE_STD;
+  if (p.laengen) return p;
+  return { ...PREISE_STD, gueltigTage: p.gueltigTage === undefined ? PREISE_STD.gueltigTage : p.gueltigTage,
+    zahlTage: p.zahlTage === undefined ? PREISE_STD.zahlTage : p.zahlTage, hinweis: p.hinweis || "" };
+}
+// "20 €", bei Prozent-Extras "+80–150 %" bzw. "ab +40 %".
+function extraWert(x) {
+  return x.prozent === undefined ? euroText(x.cent) : x.bis ? `+${x.prozent}–${x.bis} %` : `ab +${x.prozent} %`;
 }
 function euroText(cent) {
   return (cent / 100).toLocaleString("de-DE",
@@ -11271,40 +11286,39 @@ function centLesen(text) {
   if (!/^(\d+|\d{1,3}(\.\d{3})+)(,\d{1,2})?$/.test(t)) return null;
   return Math.round(Number(t.replace(/\./g, "").replace(",", ".")) * 100);
 }
-// Guenstigste Kombination, die genau n Videos ergibt: { cent, zahl: { Index: Anzahl } }.
-function paketKombi(pakete, n) {
-  const best = [{ cent: 0, zahl: {} }];
-  for (let i = 1; i <= n; i++) {
-    pakete.forEach((p, k) => {
-      const vor = p.videos > 0 ? best[i - p.videos] : null;
-      if (!vor || (best[i] && best[i].cent <= vor.cent + p.cent)) return;
-      best[i] = { cent: vor.cent + p.cent, zahl: { ...vor.zahl, [k]: (vor.zahl[k] || 0) + 1 } };
-    });
-  }
-  return best[n] || null;
+// Paketstufe fuer n Videos: die mit dem groessten "ab", das noch passt.
+function paketStufe(pakete, n) {
+  return pakete.reduce((best, p) => (p.ab <= n && (!best || p.ab > best.ab) ? p : best), null);
 }
-// wahl: { videos, nutzung: Index, extras: { Index: Anzahl } }.
-// Prozente gelten nur fuer den Videopreis, Extras je Auftrag.
+// wahl: { laengen: { Index: Anzahl }, nutzung: Index, extras: { Index: Anzahl },
+// prozente: { Index: % } }. Der Paketrabatt gilt nur fuer die Videos; alle
+// Prozent-Aufschlaege rechnen vom Grundpreis OHNE Rabatt (Tobias 31.12.).
 // offen = "nach Absprache" dabei, dann ist die Summe kein Endpreis.
 function preisRechnen(preise, wahl) {
   const zeilen = [];
-  const kombi = paketKombi(preise.pakete, wahl.videos);
-  if (!kombi) return null;
-  for (const [k, zahl] of Object.entries(kombi.zahl)) {
-    const p = preise.pakete[k];
-    zeilen.push({ text: `${zahl > 1 ? zahl + " × " : ""}${p.name} (${p.videos} ${p.videos === 1 ? "Video" : "Videos"})`,
-                  cent: zahl * p.cent });
-  }
+  let videos = 0, basis = 0;
+  preise.laengen.forEach((l, i) => {
+    const zahl = (wahl.laengen || {})[i] || 0;
+    if (!zahl) return;
+    videos += zahl;
+    basis += zahl * l.cent;
+    zeilen.push({ text: `${zahl} × Video ${l.name}`, cent: zahl * l.cent });
+  });
+  const paket = paketStufe(preise.pakete, videos);
+  if (paket && paket.rabatt && basis) zeilen.push({ text: `Paket ${paket.name} (ab ${paket.ab} Videos): −${paket.rabatt} %`,
+                                                     cent: -Math.round(basis * paket.rabatt / 100) });
+  const aufschlag = (name, p) => ({ text: `${name}, ${p} % von ${euroText(basis)}`, cent: Math.round(basis * p / 100) });
   preise.extras.forEach((x, i) => {
     const zahl = wahl.extras[i] || 0;
-    if (zahl) zeilen.push({ text: (zahl > 1 ? zahl + " × " : "") + x.name, cent: zahl * x.cent });
+    if (!zahl) return;
+    if (x.prozent === undefined) zeilen.push({ text: (zahl > 1 ? zahl + " × " : "") + x.name, cent: zahl * x.cent });
+    else if (basis) zeilen.push(aufschlag(x.name, (wahl.prozente || {})[i] ?? x.prozent));
   });
   const n = preise.nutzung[wahl.nutzung];
   let offen = false;
-  if (n && wahl.videos) {
+  if (n && basis) {
     if (n.prozent === null) { offen = true; zeilen.push({ text: n.name, cent: null }); }
-    else if (n.prozent) zeilen.push({ text: `${n.name}, ${n.prozent} % von ${euroText(kombi.cent)}`,
-                                      cent: Math.round(kombi.cent * n.prozent / 100) });
+    else if (n.prozent) zeilen.push(aufschlag(n.name, n.prozent));
   }
   return { zeilen, offen, cent: zeilen.reduce((s, z) => s + (z.cent || 0), 0) };
 }
@@ -11325,7 +11339,7 @@ function angebotText(r, kunde, preise) {
 }
 
 // Bleibt beim Navigieren erhalten, wird nicht gespeichert.
-const preisWahl = { videos: 3, nutzung: 0, extras: {}, kunde: "" };
+const preisWahl = { laengen: {}, nutzung: 0, extras: {}, prozente: {}, kunde: "" };
 
 function renderPreise() {
   kopfzeile("Preiskalkulation", true);
@@ -11336,8 +11350,6 @@ function renderPreise() {
     return;
   }
   const preise = preiseDaten();
-  if (!preiseEcht()) c.append(el("div", "karte block warnung",
-    "Das sind Platzhalter-Preise. Unter „✎ Preise ändern“ trägst du deine ein."));
   const kunde = el("input", "suche");
   kunde.placeholder = "Für welche Marke? (optional)";
   kunde.value = preisWahl.kunde;
@@ -11360,19 +11372,38 @@ function renderPreise() {
     z.append(el("span", null, titel), knopf("−", -1), zahl, knopf("＋", 1));
     return z;
   };
-  c.append(zaehler("Videos", 0, PREISE_MAX_VIDEOS,
-    () => preisWahl.videos, (n) => { preisWahl.videos = n; }));
+  c.append(el("div", "stand", "Videos"));
+  preise.laengen.forEach((l, i) => {
+    c.append(zaehler(`${l.name} · ${euroText(l.cent)}`, 0, PREISE_MAX_VIDEOS,
+      () => preisWahl.laengen[i] || 0, (n) => { preisWahl.laengen[i] = n; }));
+  });
   const nutzung = chipFilter(preise.nutzung.map((n, i) => [i,
     n.name + (n.prozent === null ? " · nach Absprache" : n.prozent ? ` · +${n.prozent} %` : " · inklusive")]),
     preisWahl.nutzung, (w) => { preisWahl.nutzung = w === "" ? 0 : w; }, () => zeichnen());
   nutzung.className += " untereinander";
   c.append(el("div", "stand", "Nutzung"), nutzung, el("div", "stand", "Extras"));
   preise.extras.forEach((x, i) => {
-    c.append(zaehler(`${x.name} · ${euroText(x.cent)}`, 0, x.menge ? 10 : 1,
-      () => preisWahl.extras[i] || 0, (n) => { preisWahl.extras[i] = n; }));
+    // Prozent-Extra: an = 1, darunter das Feld fuer den Prozentwert dieses Angebots
+    const prozentZ = el("label", "preis-zeile");
+    prozentZ.hidden = x.prozent === undefined || !preisWahl.extras[i];
+    c.append(zaehler(`${x.name} · ${extraWert(x)}`, 0, x.menge ? PREISE_MAX_VIDEOS : 1,
+      () => preisWahl.extras[i] || 0, (n) => { preisWahl.extras[i] = n; prozentZ.hidden = x.prozent === undefined || !n; }));
+    if (x.prozent === undefined) return;
+    const feld = el("input", "feld");
+    feld.inputMode = "numeric";
+    feld.value = String(preisWahl.prozente[i] ?? x.prozent);
+    feld.setAttribute("aria-label", `${x.name}: Aufschlag in %`);
+    // Leer oder ungueltig = Vorgabe aus der Preisliste
+    feld.oninput = () => {
+      const p = prozentLesen(feld.value);
+      if (typeof p === "number") preisWahl.prozente[i] = p; else delete preisWahl.prozente[i];
+      zeichnen();
+    };
+    prozentZ.append(el("span", "stand", "Aufschlag für dieses Angebot"), feld, el("b", null, "%"));
+    c.append(prozentZ);
   });
 
-  const ergebnis = el("div", "karte block");
+  const ergebnis = el("div", "preis-ergebnis");
   // Klebt unten, bis man beim Ergebnis ankommt: der Preis bleibt beim Waehlen sichtbar.
   const fest = el("div", "preis-fest");
   const summe = el("div");
@@ -11402,13 +11433,8 @@ function renderPreise() {
   function zeichnen() {
     const r = preisRechnen(preise, preisWahl);
     ergebnis.innerHTML = "";
-    pdf.disabled = kopie.disabled = !r || !r.zeilen.length;
-    gesamt.textContent = r ? summeText(r) : "—";
-    if (!r) {
-      ergebnis.hidden = false;
-      ergebnis.append(el("div", "leerzustand", "Für diese Anzahl Videos gibt es kein passendes Paket."));
-      return;
-    }
+    pdf.disabled = kopie.disabled = !r.zeilen.length;
+    gesamt.textContent = summeText(r);
     for (const z of r.zeilen) {
       const zeile = el("div", "preis-zeile");
       zeile.append(el("span", null, z.text), el("b", null, preisText(z)));
@@ -11434,11 +11460,12 @@ function sheetPreise() {
     const i = el("input", "feld");
     i.value = wert;
     i.inputMode = "decimal";
-    i.setAttribute("aria-label", `${label} (${einheit})`);
+    i.setAttribute("aria-label", einheit ? `${label} (${einheit})` : label);
     const z = el("label", "preis-zeile");
     z.append(el("span", null, label), i, el("b", null, einheit));
     kasten.append(z);
     pruefen.push(() => (setzen(i.value) ? "" : label));
+    return i;
   };
   const cent = (label, ziel) => feld(label, "€", euroText(ziel.cent).replace(" €", ""), (t) => {
     const w = centLesen(t);
@@ -11446,8 +11473,23 @@ function sheetPreise() {
     ziel.cent = w;
     return true;
   });
-  gruppe("Pakete");
-  for (const p of neu.pakete) cent(`${p.name}, ${p.videos} ${p.videos === 1 ? "Video" : "Videos"}`, p);
+  const zahl = (label, einheit, ziel, key, min) => feld(label, einheit, String(ziel[key]), (t) => {
+    const w = prozentLesen(t);
+    if (typeof w !== "number" || w < min || (einheit === "%" && w > 100)) return false;
+    ziel[key] = w;
+    return true;
+  });
+  gruppe("Videopreise", "Grundpreis je Video.");
+  for (const l of neu.laengen) cent("Video " + l.name, l);
+  // Paketnamen aendert Andrea selbst (Tobias 31.12.)
+  gruppe("Pakete", "Rabatt auf den Grundpreis der Videos, ab der genannten Anzahl.");
+  neu.pakete.forEach((p, i) => {
+    const name = feld(`Paket ${i + 1}: Name`, "", p.name, (t) => Boolean(p.name = t.trim()));
+    name.inputMode = "text";
+    name.className += " preis-name";
+    zahl(`${p.name || "Paket " + (i + 1)}: ab … Videos`, "", p, "ab", 1);
+    zahl(`${p.name || "Paket " + (i + 1)}: Rabatt`, "%", p, "rabatt", 0);
+  });
   if (neu.nutzung.length > 1) gruppe("Nutzung", "Aufschlag auf den Videopreis. Leer = nach Absprache.");
   for (const n of neu.nutzung.slice(1)) {   // 0 = eigene Kanaele, immer inklusive
     feld(n.name, "%", n.prozent === null ? "" : String(n.prozent), (t) => {
@@ -11457,8 +11499,17 @@ function sheetPreise() {
       return true;
     });
   }
-  if (neu.extras.length) gruppe("Extras", "Preis je Auftrag.");
-  for (const x of neu.extras) cent(x.name, x);
+  if (neu.extras.length) gruppe("Extras", "Preis je Auftrag. Prozent-Extras: Aufschlag auf den Grundpreis, z. B. 80 oder 80-150.");
+  for (const x of neu.extras) {
+    if (x.prozent === undefined) { cent(x.name, x); continue; }
+    feld(x.name, "%", x.bis ? `${x.prozent}-${x.bis}` : String(x.prozent), (t) => {
+      const s = spanneLesen(t);
+      if (!s) return false;
+      Object.assign(x, s);
+      if (!s.bis) delete x.bis;
+      return true;
+    }).inputMode = "text";   // Zahlentastatur hat oft keinen Bindestrich
+  }
   const hinweis = el("textarea", "suche");
   hinweis.rows = 2;
   hinweis.placeholder = "z. B. ob die Preise netto oder brutto sind";
@@ -11479,8 +11530,10 @@ function sheetPreise() {
   const ok = autKnopf("✓ Speichern", () => {
     const falsch = pruefen.map((p) => p()).filter(Boolean);
     if (falsch.length) { banner("Bitte prüfen: " + falsch[0]); return; }
+    const doppelt = preisNamenFehler(neu.pakete) ||
+      (new Set(neu.pakete.map((p) => p.ab)).size < neu.pakete.length ? "Zwei Pakete gelten ab derselben Anzahl Videos." : "");
+    if (doppelt) { banner(doppelt); return; }
     neu.hinweis = hinweis.value.trim();
-    delete neu.platzhalter;
     datenstand.preise = neu;
     listeVeraltet = true;
     datenstandPersistieren();
@@ -11495,6 +11548,12 @@ function sheetPreise() {
 function prozentLesen(text) {
   const t = String(text || "").trim().replace(/\s*%$/, "");
   return !t ? null : /^\d{1,3}$/.test(t) ? Number(t) : undefined;
+}
+// "80" -> { prozent: 80 }, "80-150" -> { prozent: 80, bis: 150 }, sonst null.
+function spanneLesen(text) {
+  const m = /^(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?$/.exec(String(text || "").trim().replace(/\s*%$/, ""));
+  if (!m || (m[2] && Number(m[2]) <= Number(m[1]))) return null;
+  return m[2] ? { prozent: Number(m[1]), bis: Number(m[2]) } : { prozent: Number(m[1]) };
 }
 // Um einen Platz verschieben; die ersten `fest` Eintraege bleiben, wo sie sind.
 function preisSchieben(liste, i, d, fest) {
@@ -11518,10 +11577,9 @@ function preisNamenFehler(liste) {
 // Gearbeitet wird auf einer Kopie, erst "Speichern" uebernimmt sie.
 function sheetPreisKategorien() {
   const neu = JSON.parse(JSON.stringify(preiseDaten()));
-  if (!preiseEcht()) neu.platzhalter = true;
   const wrap = el("div");
   const offen = [];
-  const bereich = (titel, liste, fest, wertLabel, wertText, lesen) => {
+  const bereich = (titel, liste, fest, wertLabel, wertText, lesen, tastatur = "decimal") => {
     const rumpf = el("div");
     let offenerName = null;   // Eintrag, dessen Name gerade ein Feld ist
     const zeichnen = () => {
@@ -11567,7 +11625,7 @@ function sheetPreisKategorien() {
     name.setAttribute("aria-label", titel + ": Name");
     wert.placeholder = wertLabel;
     wert.setAttribute("aria-label", titel + ": " + wertLabel);
-    wert.inputMode = "decimal";
+    wert.inputMode = tastatur;
     const mehrfach = el("input");
     mehrfach.type = "checkbox";
     const mz = el("label", "wp-zeile");
@@ -11579,7 +11637,7 @@ function sheetPreisKategorien() {
       if (liste.some((x) => x.name.toLowerCase() === n.toLowerCase())) { banner(`„${n}“ gibt es schon.`); return; }
       const w = lesen(wert.value);
       if (!w) { banner("Bitte prüfen: " + wertLabel); return; }
-      if (mehrfach.checked) w.menge = true;
+      if (mehrfach.checked && w.cent !== undefined) w.menge = true;   // Prozent gilt einmal
       liste.push({ name: n, ...w });
       name.value = wert.value = "";
       mehrfach.checked = false;
@@ -11595,8 +11653,13 @@ function sheetPreisKategorien() {
   bereich("Nutzung", neu.nutzung, 1, "Aufschlag in % (leer = nach Absprache)",   // 1: eigene Kanaele bleiben vorn
     (n) => (n.prozent === null ? "nach Absprache" : n.prozent ? `+${n.prozent} %` : "inklusive"),
     (t) => { const p = prozentLesen(t); return p === undefined ? null : { prozent: p }; });
-  bereich("Extras", neu.extras, 0, "Preis in €", (x) => euroText(x.cent),
-    (t) => { const w = centLesen(t); return w === null ? null : { cent: w }; });
+  // Mit % am Ende wird es ein Prozent-Extra (Aufschlag auf den Grundpreis)
+  bereich("Extras", neu.extras, 0, "Preis in € oder Aufschlag mit %, z. B. 40 %", extraWert,
+    (t) => {
+      if (/%\s*$/.test(t)) return spanneLesen(t);
+      const w = centLesen(t);
+      return w === null ? null : { cent: w };
+    }, "text");   // "%" muss tippbar sein
   const okZ = el("div", "chips");
   okZ.append(autKnopf("✓ Speichern", () => {
     if (offen.some((f) => f())) { banner("Erst „＋ Hinzufügen“ tippen oder die Felder leeren."); return; }
@@ -11607,6 +11670,7 @@ function sheetPreisKategorien() {
     // Die Auswahl merkt sich Plaetze in der Liste, die stimmen jetzt nicht mehr.
     preisWahl.nutzung = 0;
     preisWahl.extras = {};
+    preisWahl.prozente = {};
     listeVeraltet = true;
     datenstandPersistieren();
     history.back();
@@ -11760,7 +11824,6 @@ function pdfFertig(wrap, blob, name) {
   const datei = new File([blob], name, { type: "application/pdf" });
   const reihe = el("div", "chips umbruch");
   wrap.replaceChildren(el("div", "stand", name));
-  if (!preiseEcht()) wrap.append(el("div", "stand warn", "Mit Platzhalter-Preisen, deshalb steht ENTWURF darauf."));
   // Nur am Handy: am PC ginge es am eigenen Mailprogramm vorbei (wie Gewerbe-App)
   const teilbar = Boolean(navigator.canShare) && matchMedia("(pointer: coarse)").matches &&
     navigator.canShare({ files: [datei] });
@@ -11807,8 +11870,6 @@ async function drucken(name, titel, betont, teile, hinweis) {
   logo.alt = "UGC by Andrea Fischer";
   logo.src = "angebot/logo.png";
   oben.append(logo);
-  // Bis Andrea ihre Preise gespeichert hat, darf das Blatt nicht echt aussehen.
-  if (!preiseEcht()) oben.append(el("span", "druck-entwurf", "ENTWURF"));
   const h = el("h3", null, titel + " ");
   h.append(el("span", null, betont));
   const fuss = el("div", "druck-fuss");
@@ -11846,20 +11907,24 @@ function angebotDrucken(r, kunde, preise) {
 function preislisteDrucken(preise) {
   const pakete = el("div", "druck-pakete");
   preise.pakete.forEach((p, i) => {
+    const naechste = preise.pakete.filter((q) => q.ab > p.ab).reduce((m, q) => Math.min(m, q.ab), Infinity);
+    const umfang = naechste - 1 === p.ab ? `${p.ab} ${p.ab === 1 ? "Video" : "Videos"}`
+      : naechste === Infinity ? `ab ${p.ab} Videos` : `${p.ab}–${naechste - 1} Videos`;
     const k = el("div", i === 1 ? "druck-tipp" : null);
-    k.append(el("em", null, p.name), el("b", null, euroText(p.cent)),
-      el("small", null, `${p.videos} ${p.videos === 1 ? "Video" : "Videos"}${i === 1 ? " · Empfehlung" : ""}`),
-      el("span", null, p.text));
+    k.append(el("em", null, p.name), el("b", null, p.rabatt ? `−${p.rabatt} %` : "Grundpreis"),
+      el("small", null, umfang + (i === 1 ? " · Empfehlung" : "")), el("span", null, p.text || ""));
     pakete.append(k);
   });
+  const videos = druckTabelle(preise.laengen.map((l) => ["Video " + l.name, euroText(l.cent)]));
   const spalten = el("div", "druck-zwei");
   const links = el("div"), rechts = el("div");
   links.append(el("h4", null, "Nutzung"), druckTabelle(preise.nutzung.map((n) => [n.name,
     n.prozent === null ? "nach Absprache" : n.prozent ? `+${n.prozent} %` : "inklusive"])));
-  rechts.append(el("h4", null, "Extras"), druckTabelle(preise.extras.map((x) => [x.name, euroText(x.cent)])));
+  rechts.append(el("h4", null, "Extras"), druckTabelle(preise.extras.map((x) => [x.name, extraWert(x)])));
   spalten.append(links, rechts);
   return drucken("Preisliste", "Deine Geschichte,", "dein Umfang.",
-    [pakete, el("h4", null, "Immer dabei"), el("p", null, PREISE_IMMER), spalten], preise.hinweis);
+    [el("h4", null, "Videopreise"), videos, pakete, el("p", null, "Rabatte und Prozent-Aufschläge beziehen sich auf den Grundpreis der Videos."),
+      el("h4", null, "Immer dabei"), el("p", null, PREISE_IMMER), spalten], preise.hinweis);
 }
 
 // ---------------------------------------------------- Autorin (Andrea 23.12.)
@@ -18997,7 +19062,7 @@ async function standWahlKlaeren(kandidaten, konflikt) {
   // die Wahl sie mit weg, und der Text haette das Gegenteil behauptet.
   const fehltImAelteren = standFehlt(aelter[0], gewinner[0]);
   // Ein dritter Stand mit eigenen Marken wird nicht zur Wahl gestellt -
-  // aber er wird GENA"\n\n"T und gesichert, damit er nicht stillschweigend
+  // aber er wird GENANNT und gesichert, damit er nicht stillschweigend
   // verschwindet.
   const dritte = fall.alle.slice(1).map((x) => x.verlierer[1] + " (" +
     (x.gleichstand ? "gleiche Uhrzeit, anderer Inhalt" : x.fehlt.join(", ")) + ")");
