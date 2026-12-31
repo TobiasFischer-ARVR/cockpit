@@ -885,7 +885,7 @@ function kopfzeile(titel, zurueckSichtbar) {
 // Persoenlicher Stil (Andrea), pro Geraet in localStorage. Kein Sync -
 // Geschmackssache gehoert aufs Geraet, nicht in die Daten.
 
-const APP_VERSION = "v238"; // im Gleichschritt mit CACHE in service-worker.js pflegen
+const APP_VERSION = "v239"; // im Gleichschritt mit CACHE in service-worker.js pflegen
 
 const EINST_KEY = "cockpit-einst";
 let einst = {};
@@ -11579,7 +11579,7 @@ function sheetPreisKategorien() {
   const neu = JSON.parse(JSON.stringify(preiseDaten()));
   const wrap = el("div");
   const offen = [];
-  const bereich = (titel, liste, fest, wertLabel, wertText, lesen, tastatur = "decimal") => {
+  const bereich = (titel, liste, fest, wertLabel, wertText, lesen, istExtras = false) => {
     const rumpf = el("div");
     let offenerName = null;   // Eintrag, dessen Name gerade ein Feld ist
     const zeichnen = () => {
@@ -11625,7 +11625,7 @@ function sheetPreisKategorien() {
     name.setAttribute("aria-label", titel + ": Name");
     wert.placeholder = wertLabel;
     wert.setAttribute("aria-label", titel + ": " + wertLabel);
-    wert.inputMode = tastatur;
+    wert.inputMode = istExtras ? "text" : "decimal";   // Extras: "%" muss tippbar sein
     const mehrfach = el("input");
     mehrfach.type = "checkbox";
     const mz = el("label", "wp-zeile");
@@ -11646,10 +11646,13 @@ function sheetPreisKategorien() {
     offen.push(() => name.value.trim() || wert.value.trim());
     const kasten = el("div", "preis-gruppe");
     kasten.append(el("div", "abschnitt", titel), rumpf, name, wert);
-    if (!fest) kasten.append(mz);
+    if (istExtras) kasten.append(mz);
     kasten.append(z);
     wrap.append(kasten);
   };
+  // Videolaengen legt Andrea selbst an (Tobias 31.12.)
+  bereich("Videolängen", neu.laengen, 0, "Preis in €", (l) => euroText(l.cent),
+    (t) => { const w = centLesen(t); return w === null ? null : { cent: w }; });
   bereich("Nutzung", neu.nutzung, 1, "Aufschlag in % (leer = nach Absprache)",   // 1: eigene Kanaele bleiben vorn
     (n) => (n.prozent === null ? "nach Absprache" : n.prozent ? `+${n.prozent} %` : "inklusive"),
     (t) => { const p = prozentLesen(t); return p === undefined ? null : { prozent: p }; });
@@ -11659,18 +11662,20 @@ function sheetPreisKategorien() {
       if (/%\s*$/.test(t)) return spanneLesen(t);
       const w = centLesen(t);
       return w === null ? null : { cent: w };
-    }, "text");   // "%" muss tippbar sein
+    }, true);
   const okZ = el("div", "chips");
   okZ.append(autKnopf("✓ Speichern", () => {
     if (offen.some((f) => f())) { banner("Erst „＋ Hinzufügen“ tippen oder die Felder leeren."); return; }
-    const falsch = preisNamenFehler(neu.nutzung) || preisNamenFehler(neu.extras);
+    const falsch = (neu.laengen.length ? "" : "Es braucht mindestens eine Videolänge.") ||
+      preisNamenFehler(neu.laengen) || preisNamenFehler(neu.nutzung) || preisNamenFehler(neu.extras);
     if (falsch) { banner(falsch); return; }
-    for (const x of [...neu.nutzung, ...neu.extras]) x.name = x.name.trim();
+    for (const x of [...neu.laengen, ...neu.nutzung, ...neu.extras]) x.name = x.name.trim();
     datenstand.preise = neu;
     // Die Auswahl merkt sich Plaetze in der Liste, die stimmen jetzt nicht mehr.
     preisWahl.nutzung = 0;
     preisWahl.extras = {};
     preisWahl.prozente = {};
+    preisWahl.laengen = {};
     listeVeraltet = true;
     datenstandPersistieren();
     history.back();

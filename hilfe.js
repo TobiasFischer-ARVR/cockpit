@@ -60,7 +60,7 @@ const HILFE = [
   { bereich: "Preiskalkulation", frage: "Wie berechne ich einen Preis?",
     antwort: "Öffne im UGC Bereich „Preiskalkulation“ und stelle bei jeder Videolänge ein, wie viele Videos es werden. Ab 3 bzw. 5 Videos zieht die App den Paketrabatt selbst ab. Wähle die Nutzung und die Extras. Bei Rohmaterial und Exklusivität trägst du den Aufschlag in % für dieses Angebot ein. Unten steht die Summe." },
   { bereich: "Preiskalkulation", frage: "Wie trage ich meine eigenen Preise ein?",
-    antwort: "Tippe auf „✎ Preise ändern“, trage deine Zahlen ein und tippe auf „✓ Speichern“. Dort änderst du auch die Paketnamen, ab wie vielen Videos ein Paket gilt und den Rabatt. Unter „Kategorien“ legst du eigene Nutzungen und Extras an, mit % am Ende wird es ein Aufschlag." },
+    antwort: "Tippe auf „✎ Preise ändern“, trage deine Zahlen ein und tippe auf „✓ Speichern“. Dort änderst du auch die Paketnamen, ab wie vielen Videos ein Paket gilt und den Rabatt. Unter „Kategorien“ legst du eigene Videolängen, Nutzungen und Extras an, benennst sie um oder löschst sie. Bei Extras wird es mit % am Ende ein Aufschlag." },
   { bereich: "Preiskalkulation", frage: "Wie lange gilt mein Angebot, und wann muss der Kunde zahlen?",
     antwort: "Beides stellst du unter „✎ Preise ändern“ im Kasten „Angebot“ in Tagen ein. Die App schreibt daraus „Gültig bis“ mit Datum und „Zahlungsziel“ auf jedes Angebot. Lässt du ein Feld leer, steht dazu nichts drauf." },
   { bereich: "Preiskalkulation", frage: "Wie verschicke ich ein Angebot oder die Preisliste?",
