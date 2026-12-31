@@ -885,7 +885,7 @@ function kopfzeile(titel, zurueckSichtbar) {
 // Persoenlicher Stil (Andrea), pro Geraet in localStorage. Kein Sync -
 // Geschmackssache gehoert aufs Geraet, nicht in die Daten.
 
-const APP_VERSION = "v239"; // im Gleichschritt mit CACHE in service-worker.js pflegen
+const APP_VERSION = "v240"; // im Gleichschritt mit CACHE in service-worker.js pflegen
 
 const EINST_KEY = "cockpit-einst";
 let einst = {};
@@ -11419,13 +11419,11 @@ function renderPreise() {
   fest.append(summe, pdf);
   knoepfe.append(kopie);
   const mehr = el("div", "chips");
-  const aendern = el("button", "chip", "✎ Preise ändern");
-  aendern.onclick = sheetPreise;
+  const aendern = el("button", "chip", "✎ Preise bearbeiten");
+  aendern.onclick = sheetPreiseBearbeiten;
   const liste = el("button", "chip", "Preisliste als PDF");
   liste.onclick = () => preislisteDrucken(preise);
-  const kategorien = el("button", "chip", "Kategorien");
-  kategorien.onclick = sheetPreisKategorien;
-  mehr.append(aendern, liste, kategorien);
+  mehr.append(aendern, liste);
   mehr.className += " umbruch";
   c.append(ergebnis, fest, knoepfe, mehr);
   zeichnen();
@@ -11444,104 +11442,201 @@ function renderPreise() {
   }
 }
 
-function sheetPreise() {
+// Ein Fenster, ein Reiter je Thema (Tobias 31.12.): Name, Wert, hinzufuegen,
+// sortieren, loeschen an einer Stelle. Gearbeitet wird auf einer Kopie,
+// erst "Speichern" prueft alles und uebernimmt sie.
+const PREIS_REITER = [
+  { key: "laengen", titel: "Videodauer", eintrag: "Videodauer", min: 1, neu: () => ({ name: "", cent: 0 }),
+    felder: [{ key: "cent", label: "Preis", einheit: "€", text: (x) => euroText(x.cent).replace(" €", ""),
+      lesen: (t) => { const w = centLesen(t); return w === null ? undefined : { cent: w }; } }] },
+  // Pakete ohne Pfeile: beim Speichern nach "ab" sortiert (Preisliste, Empfehlung = zweites)
+  { key: "pakete", titel: "Pakete", eintrag: "Paket", sortiert: true, hilfe: "Rabatt auf den Grundpreis der Videos, ab der genannten Anzahl. Die App sortiert nach der Anzahl.",
+    neu: () => ({ name: "", ab: 1, rabatt: 0 }),
+    felder: [
+      { key: "ab", label: "ab … Videos", einheit: "", text: (x) => String(x.ab),
+        lesen: (t) => { const w = prozentLesen(t); return typeof w === "number" && w >= 1 ? { ab: w } : undefined; } },
+      { key: "rabatt", label: "Rabatt", einheit: "%", text: (x) => String(x.rabatt),
+        lesen: (t) => { const w = prozentLesen(t); return typeof w === "number" && w <= 100 ? { rabatt: w } : undefined; } }] },
+  { key: "nutzung", titel: "Nutzung", eintrag: "Nutzung", fest: 1, hilfe: "Aufschlag auf den Grundpreis. Leer = nach Absprache. Die erste ist immer inklusive.",
+    neu: () => ({ name: "", prozent: null }),
+    felder: [{ key: "prozent", label: "Aufschlag", einheit: "%", text: (x) => (x.prozent === null ? "" : String(x.prozent)),
+      lesen: (t) => { const w = prozentLesen(t); return w === undefined ? undefined : { prozent: w }; } }] },
+  { key: "extras", titel: "Extras", eintrag: "Extra", hilfe: "Preis in €, oder Aufschlag auf den Grundpreis mit %, z. B. 40 % oder 80-150 %. Eine Zahl ohne Zeichen behält die bisherige Art.",
+    neu: () => ({ name: "", cent: 0 }),
+    felder: [{ key: "preis", label: "Preis", einheit: "", tastatur: "text",
+      text: (x) => (x.prozent === undefined ? euroText(x.cent) : (x.bis ? `${x.prozent}-${x.bis} %` : `${x.prozent} %`)),
+      // Ohne % oder € bleibt die Art: "50" bei einem Prozent-Extra sind 50 %, nicht 50 €
+      lesen: (t, x) => {
+        const prozent = /%\s*$/.test(t) || (!/€\s*$/.test(t) && x.prozent !== undefined);
+        if (prozent) return spanneLesen(t) || undefined;
+        const w = centLesen(t);
+        return w === null ? undefined : { cent: w };
+      } }] },
+];
+let preisReiter = "laengen";   // merkt sich den Reiter, solange die App offen ist
+
+function sheetPreiseBearbeiten() {
   const neu = JSON.parse(JSON.stringify(preiseDaten()));
+  // Platz jedes Eintrags beim Oeffnen: nur wenn sich Plaetze aendern, wird die Rechnung geleert
+  const herkunft = new Map(PREIS_REITER.flatMap((R) => neu[R.key].map((x, i) => [x, R.key + i])));
   const wrap = el("div");
-  const pruefen = [];
-  // Je Bereich ein eigener Kasten, Name links, Betrag rechts (Tobias 23.12.).
-  let kasten;
-  const gruppe = (titel, hilfe) => {
-    kasten = el("div", "preis-gruppe");
-    kasten.append(el("div", "abschnitt", titel));
-    if (hilfe) kasten.append(el("div", "stand", hilfe));
-    wrap.append(kasten);
+  const leiste = el("div", "chips reiter zweizeilig");
+  const seiten = {};
+  const zeige = (key) => {
+    preisReiter = key;
+    for (const b of leiste.children) b.classList.toggle("aktiv", b.dataset.reiter === key);
+    for (const [k, s] of Object.entries(seiten)) s.hidden = k !== key;
   };
-  const feld = (label, einheit, wert, setzen) => {
-    const i = el("input", "feld");
-    i.value = wert;
-    i.inputMode = "decimal";
-    i.setAttribute("aria-label", einheit ? `${label} (${einheit})` : label);
-    const z = el("label", "preis-zeile");
-    z.append(el("span", null, label), i, el("b", null, einheit));
-    kasten.append(z);
-    pruefen.push(() => (setzen(i.value) ? "" : label));
-    return i;
+  const reiterKnopf = (key, titel) => {
+    const b = el("button", "chip", titel);
+    b.dataset.reiter = key;
+    b.onclick = () => zeige(key);
+    leiste.append(b);
   };
-  const cent = (label, ziel) => feld(label, "€", euroText(ziel.cent).replace(" €", ""), (t) => {
-    const w = centLesen(t);
-    if (w === null) return false;
-    ziel.cent = w;
-    return true;
-  });
-  const zahl = (label, einheit, ziel, key, min) => feld(label, einheit, String(ziel[key]), (t) => {
-    const w = prozentLesen(t);
-    if (typeof w !== "number" || w < min || (einheit === "%" && w > 100)) return false;
-    ziel[key] = w;
-    return true;
-  });
-  gruppe("Videopreise", "Grundpreis je Video.");
-  for (const l of neu.laengen) cent("Video " + l.name, l);
-  // Paketnamen aendert Andrea selbst (Tobias 31.12.)
-  gruppe("Pakete", "Rabatt auf den Grundpreis der Videos, ab der genannten Anzahl.");
-  neu.pakete.forEach((p, i) => {
-    const name = feld(`Paket ${i + 1}: Name`, "", p.name, (t) => Boolean(p.name = t.trim()));
-    name.inputMode = "text";
-    name.className += " preis-name";
-    zahl(`${p.name || "Paket " + (i + 1)}: ab … Videos`, "", p, "ab", 1);
-    zahl(`${p.name || "Paket " + (i + 1)}: Rabatt`, "%", p, "rabatt", 0);
-  });
-  if (neu.nutzung.length > 1) gruppe("Nutzung", "Aufschlag auf den Videopreis. Leer = nach Absprache.");
-  for (const n of neu.nutzung.slice(1)) {   // 0 = eigene Kanaele, immer inklusive
-    feld(n.name, "%", n.prozent === null ? "" : String(n.prozent), (t) => {
-      const w = prozentLesen(t);
-      if (w === undefined) return false;
-      n.prozent = w;
-      return true;
-    });
+  // Rohtext je Eintrag und Feld: geprueft wird erst beim Speichern
+  const roh = new Map();
+  const rohVon = (x, f) => { if (!roh.has(x)) roh.set(x, {}); const r = roh.get(x); if (!(f.key in r)) r[f.key] = f.text(x); return r; };
+
+  for (const R of PREIS_REITER) {
+    reiterKnopf(R.key, R.titel);
+    const liste = neu[R.key], fest = R.fest || 0;
+    const seite = el("div");
+    const rumpf = el("div");
+    const zeichnen = () => {
+      rumpf.innerHTML = "";
+      liste.forEach((x, i) => {
+        const kasten = el("div", "preis-gruppe");
+        const name = el("input", "feld preis-name");
+        name.value = x.name;
+        name.placeholder = "Name";
+        name.setAttribute("aria-label", `${R.eintrag} ${i + 1}: Name`);
+        name.oninput = () => { x.name = name.value; };
+        const kopf = el("div", "preis-zeile");
+        kopf.append(name);
+        if (i >= fest) {
+          const knopf = (zeichen, was, aus, tun) => {
+            const b = el("button", "wp-haken", zeichen);
+            b.setAttribute("aria-label", `${R.eintrag} ${i + 1} ${was}`);
+            b.disabled = aus;
+            b.onclick = () => { tun(); zeichnen(); };
+            return b;
+          };
+          if (!R.sortiert) kopf.append(knopf("▲", "nach oben", i <= fest, () => preisSchieben(liste, i, -1, fest)),
+            knopf("▼", "nach unten", i === liste.length - 1, () => preisSchieben(liste, i, 1, fest)));
+          kopf.append(knopf("✕", "löschen", false, () => liste.splice(i, 1)));
+        }
+        kasten.append(kopf);
+        if (i >= fest) for (const f of R.felder) {
+          const r = rohVon(x, f);
+          const feld = el("input", "feld");
+          feld.value = r[f.key];
+          feld.inputMode = f.tastatur || "decimal";
+          feld.setAttribute("aria-label", `${R.eintrag} ${i + 1}: ${f.label}`);
+          feld.oninput = () => { r[f.key] = feld.value; };
+          const z = el("label", "preis-zeile");
+          z.append(el("span", null, f.label), feld, el("b", null, f.einheit));
+          kasten.append(z);
+        }
+        if (R.key === "extras" && x.prozent === undefined) {   // Prozent gilt einmal, Mehrfach nur fuer Euro-Extras
+          const mehrfach = el("input");
+          mehrfach.type = "checkbox";
+          mehrfach.checked = Boolean(x.menge);
+          mehrfach.setAttribute("aria-label", `${R.eintrag} ${i + 1}: mehrfach`);
+          mehrfach.onchange = () => { if (mehrfach.checked) x.menge = true; else delete x.menge; };
+          const mz = el("label", "wp-zeile");
+          mz.append(mehrfach, el("span", "", " Kann mehrfach gewählt werden"));
+          kasten.append(mz);
+        }
+        rumpf.append(kasten);
+      });
+    };
+    if (R.hilfe) seite.append(el("div", "stand", R.hilfe));
+    const plus = el("div", "chips");
+    plus.append(autKnopf(`＋ ${R.eintrag} hinzufügen`, () => {
+      const x = R.neu();
+      roh.set(x, Object.fromEntries(R.felder.map((f) => [f.key, ""])));   // leer: ohne Preis wird nicht gespeichert
+      liste.push(x);
+      zeichnen();
+    }));
+    seite.append(rumpf, plus);
+    zeichnen();
+    seiten[R.key] = seite;
+    wrap.append(seite);
   }
-  if (neu.extras.length) gruppe("Extras", "Preis je Auftrag. Prozent-Extras: Aufschlag auf den Grundpreis, z. B. 80 oder 80-150.");
-  for (const x of neu.extras) {
-    if (x.prozent === undefined) { cent(x.name, x); continue; }
-    feld(x.name, "%", x.bis ? `${x.prozent}-${x.bis}` : String(x.prozent), (t) => {
-      const s = spanneLesen(t);
-      if (!s) return false;
-      Object.assign(x, s);
-      if (!s.bis) delete x.bis;
-      return true;
-    }).inputMode = "text";   // Zahlentastatur hat oft keinen Bindestrich
+
+  // Reiter Angebot: Fristen und Hinweis
+  reiterKnopf("angebot", "Angebot");
+  const angebot = el("div", "preis-gruppe");
+  angebot.append(el("div", "stand", "Steht auf jedem Angebot. Leer = keine Angabe."));
+  const tage = {};
+  for (const [key, label] of [["gueltigTage", "Gültig"], ["zahlTage", "Zahlungsziel"]]) {
+    const i = el("input", "feld");
+    i.value = neu[key] ? String(neu[key]) : "";
+    i.inputMode = "numeric";
+    i.setAttribute("aria-label", `${label} (Tage)`);
+    const z = el("label", "preis-zeile");
+    z.append(el("span", null, label), i, el("b", null, "Tage"));
+    angebot.append(z);
+    tage[key] = i;
   }
   const hinweis = el("textarea", "suche");
   hinweis.rows = 2;
   hinweis.placeholder = "z. B. ob die Preise netto oder brutto sind";
   hinweis.value = neu.hinweis || "";
-  gruppe("Angebot", "Steht auf jedem Angebot. Leer = keine Angabe.");
-  const tage = (label, key) => feld(label, "Tage", neu[key] ? String(neu[key]) : "", (t) => {
-    const w = t.trim();
-    if (w && !(/^\d{1,3}$/.test(w) && Number(w))) return false;
-    neu[key] = w ? Number(w) : null;
-    return true;
-  });
-  tage("Gültig", "gueltigTage");
-  tage("Zahlungsziel", "zahlTage");
-  gruppe("Hinweis", "Steht unter Preisliste und Angebot.");
   hinweis.setAttribute("aria-label", "Hinweis unter Preisliste und Angebot");
-  kasten.append(hinweis);
+  angebot.append(el("div", "stand", "Hinweis unter Preisliste und Angebot"), hinweis);
+  seiten.angebot = el("div");
+  seiten.angebot.append(angebot);
+  wrap.append(seiten.angebot);
+
   const okZ = el("div", "chips");
-  const ok = autKnopf("✓ Speichern", () => {
-    const falsch = pruefen.map((p) => p()).filter(Boolean);
-    if (falsch.length) { banner("Bitte prüfen: " + falsch[0]); return; }
-    const doppelt = preisNamenFehler(neu.pakete) ||
-      (new Set(neu.pakete.map((p) => p.ab)).size < neu.pakete.length ? "Zwei Pakete gelten ab derselben Anzahl Videos." : "");
-    if (doppelt) { banner(doppelt); return; }
+  okZ.append(autKnopf("✓ Speichern", () => {
+    const fehler = (key, text) => { zeige(key); banner(text); };
+    // Erst alles pruefen, dann schreiben: ein Fehler laesst die Kopie unveraendert
+    const werte = [];
+    for (const R of PREIS_REITER) {
+      const liste = neu[R.key], fest = R.fest || 0;
+      if (liste.length < (R.min || 0)) return fehler(R.key, `${R.titel}: mindestens ein Eintrag.`);
+      const namen = preisNamenFehler(liste);
+      if (namen) return fehler(R.key, `${R.titel}: ${namen}`);
+      for (const [i, x] of liste.entries()) {
+        if (i < fest) continue;
+        for (const f of R.felder) {
+          const w = f.lesen(rohVon(x, f)[f.key].trim(), x);
+          if (!w) return fehler(R.key, `Bitte prüfen: ${R.titel}, ${x.name.trim()}: ${f.label}`);
+          werte.push([x, f.key, w]);
+        }
+      }
+    }
+    const tageWerte = {};
+    for (const [key, i] of Object.entries(tage)) {
+      const w = i.value.trim();
+      if (w && !(/^\d{1,3}$/.test(w) && Number(w))) return fehler("angebot", "Bitte prüfen: " + i.getAttribute("aria-label"));
+      tageWerte[key] = w ? Number(w) : null;
+    }
+    const abs = werte.filter(([, k]) => k === "ab").map(([, , w]) => w.ab);
+    if (new Set(abs).size < abs.length) return fehler("pakete", "Pakete: zwei gelten ab derselben Anzahl Videos.");
+    for (const [x, key, w] of werte) {
+      if (key === "preis") { delete x.cent; delete x.prozent; delete x.bis; if (w.prozent !== undefined) delete x.menge; }
+      Object.assign(x, w);
+    }
+    Object.assign(neu, tageWerte);
     neu.hinweis = hinweis.value.trim();
+    for (const R of PREIS_REITER) for (const x of neu[R.key]) x.name = x.name.trim();
+    neu.pakete.sort((a, b) => a.ab - b.ab);
+    const verschoben = PREIS_REITER.some((R) => neu[R.key].length !== preiseDaten()[R.key].length ||
+      neu[R.key].some((x, i) => herkunft.get(x) !== R.key + i));
     datenstand.preise = neu;
+    // Die Auswahl merkt sich Plaetze in den Listen: nur bei neuen, geloeschten, verschobenen Eintraegen leeren
+    if (verschoben) Object.assign(preisWahl, { laengen: {}, nutzung: 0, extras: {}, prozente: {} });
     listeVeraltet = true;
     datenstandPersistieren();
     history.back();
-  }, true);
-  okZ.append(ok);
+  }, true));
+  wrap.prepend(leiste);
   wrap.append(okZ);
-  sheetOeffnen("Preise ändern", wrap);
+  sheetOeffnen("Preise bearbeiten", wrap);
+  zeige(preisReiter);
 }
 
 // "30" -> 30, leer -> null (nach Absprache), undefined = ungueltig.
@@ -11573,117 +11668,6 @@ function preisNamenFehler(liste) {
   }
   return "";
 }
-// Eigene Nutzung und Extras (Tobias 23.12.): hinzufuegen, umbenennen, sortieren, loeschen.
-// Gearbeitet wird auf einer Kopie, erst "Speichern" uebernimmt sie.
-function sheetPreisKategorien() {
-  const neu = JSON.parse(JSON.stringify(preiseDaten()));
-  const wrap = el("div");
-  const offen = [];
-  const bereich = (titel, liste, fest, wertLabel, wertText, lesen, istExtras = false) => {
-    const rumpf = el("div");
-    let offenerName = null;   // Eintrag, dessen Name gerade ein Feld ist
-    const zeichnen = () => {
-      rumpf.innerHTML = "";
-      liste.forEach((x, i) => {
-        const z = el("div", "wp-zeile");
-        const knopf = (zeichen, was, aus, tun) => {
-          const b = el("button", "wp-haken", zeichen);
-          b.setAttribute("aria-label", x.name + " " + was);
-          b.disabled = aus;
-          b.onclick = () => { tun(); zeichnen(); };
-          return b;
-        };
-        if (x === offenerName) {
-          const feld = el("input", "feld");
-          feld.value = x.name;
-          feld.setAttribute("aria-label", "Neuer Name");
-          feld.oninput = () => { x.name = feld.value; };   // geprueft wird beim Speichern
-          const fertig = () => { offenerName = null; zeichnen(); };
-          feld.onkeydown = (e) => { if (e.key === "Enter") fertig(); };
-          z.append(feld, knopf("✓", "übernehmen", false, () => { offenerName = null; }));
-          rumpf.append(z);
-          feld.focus();
-          return;
-        }
-        if (i < fest) z.append(el("span", "aut-text", `${x.name} · ${wertText(x)}`));
-        else {
-          const nameB = el("button", "wp-text", `${x.name} · ${wertText(x)} ✎`);
-          nameB.setAttribute("aria-label", x.name + " umbenennen");
-          nameB.onclick = () => { offenerName = x; zeichnen(); };
-          z.append(nameB);
-        }
-        if (i >= fest) z.append(
-          knopf("▲", "nach oben", i <= fest, () => preisSchieben(liste, i, -1, fest)),
-          knopf("▼", "nach unten", i === liste.length - 1, () => preisSchieben(liste, i, 1, fest)),
-          knopf("✕", "löschen", false, () => liste.splice(i, 1)));
-        rumpf.append(z);
-      });
-    };
-    zeichnen();
-    const name = el("input", "feld"), wert = el("input", "feld");
-    name.placeholder = "Name";
-    name.setAttribute("aria-label", titel + ": Name");
-    wert.placeholder = wertLabel;
-    wert.setAttribute("aria-label", titel + ": " + wertLabel);
-    wert.inputMode = istExtras ? "text" : "decimal";   // Extras: "%" muss tippbar sein
-    const mehrfach = el("input");
-    mehrfach.type = "checkbox";
-    const mz = el("label", "wp-zeile");
-    mz.append(mehrfach, el("span", "", " Kann mehrfach gewählt werden"));
-    const z = el("div", "chips");
-    z.append(autKnopf("＋ Hinzufügen", () => {
-      const n = name.value.trim();
-      if (!n) { banner("Bitte einen Namen eintragen."); return; }
-      if (liste.some((x) => x.name.toLowerCase() === n.toLowerCase())) { banner(`„${n}“ gibt es schon.`); return; }
-      const w = lesen(wert.value);
-      if (!w) { banner("Bitte prüfen: " + wertLabel); return; }
-      if (mehrfach.checked && w.cent !== undefined) w.menge = true;   // Prozent gilt einmal
-      liste.push({ name: n, ...w });
-      name.value = wert.value = "";
-      mehrfach.checked = false;
-      zeichnen();
-    }));
-    offen.push(() => name.value.trim() || wert.value.trim());
-    const kasten = el("div", "preis-gruppe");
-    kasten.append(el("div", "abschnitt", titel), rumpf, name, wert);
-    if (istExtras) kasten.append(mz);
-    kasten.append(z);
-    wrap.append(kasten);
-  };
-  // Videolaengen legt Andrea selbst an (Tobias 31.12.)
-  bereich("Videolängen", neu.laengen, 0, "Preis in €", (l) => euroText(l.cent),
-    (t) => { const w = centLesen(t); return w === null ? null : { cent: w }; });
-  bereich("Nutzung", neu.nutzung, 1, "Aufschlag in % (leer = nach Absprache)",   // 1: eigene Kanaele bleiben vorn
-    (n) => (n.prozent === null ? "nach Absprache" : n.prozent ? `+${n.prozent} %` : "inklusive"),
-    (t) => { const p = prozentLesen(t); return p === undefined ? null : { prozent: p }; });
-  // Mit % am Ende wird es ein Prozent-Extra (Aufschlag auf den Grundpreis)
-  bereich("Extras", neu.extras, 0, "Preis in € oder Aufschlag mit %, z. B. 40 %", extraWert,
-    (t) => {
-      if (/%\s*$/.test(t)) return spanneLesen(t);
-      const w = centLesen(t);
-      return w === null ? null : { cent: w };
-    }, true);
-  const okZ = el("div", "chips");
-  okZ.append(autKnopf("✓ Speichern", () => {
-    if (offen.some((f) => f())) { banner("Erst „＋ Hinzufügen“ tippen oder die Felder leeren."); return; }
-    const falsch = (neu.laengen.length ? "" : "Es braucht mindestens eine Videolänge.") ||
-      preisNamenFehler(neu.laengen) || preisNamenFehler(neu.nutzung) || preisNamenFehler(neu.extras);
-    if (falsch) { banner(falsch); return; }
-    for (const x of [...neu.laengen, ...neu.nutzung, ...neu.extras]) x.name = x.name.trim();
-    datenstand.preise = neu;
-    // Die Auswahl merkt sich Plaetze in der Liste, die stimmen jetzt nicht mehr.
-    preisWahl.nutzung = 0;
-    preisWahl.extras = {};
-    preisWahl.prozente = {};
-    preisWahl.laengen = {};
-    listeVeraltet = true;
-    datenstandPersistieren();
-    history.back();
-  }, true));
-  wrap.append(okZ);
-  sheetOeffnen("Kategorien", wrap);
-}
-
 async function textKopieren(text) {
   // Ohne HTTPS gibt es keine Zwischenablage: dann den Text zum Markieren zeigen.
   try { await navigator.clipboard.writeText(text); banner("Text kopiert."); return; } catch (_) {}
