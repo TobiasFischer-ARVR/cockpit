@@ -885,7 +885,7 @@ function kopfzeile(titel, zurueckSichtbar) {
 // Persoenlicher Stil (Andrea), pro Geraet in localStorage. Kein Sync -
 // Geschmackssache gehoert aufs Geraet, nicht in die Daten.
 
-const APP_VERSION = "v240"; // im Gleichschritt mit CACHE in service-worker.js pflegen
+const APP_VERSION = "v241"; // im Gleichschritt mit CACHE in service-worker.js pflegen
 
 const EINST_KEY = "cockpit-einst";
 let einst = {};
@@ -11338,8 +11338,31 @@ function angebotText(r, kunde, preise) {
     ...(hinweis ? ["", hinweis] : [])].join("\n");
 }
 
-// Bleibt beim Navigieren erhalten, wird nicht gespeichert.
-const preisWahl = { laengen: {}, nutzung: 0, extras: {}, prozente: {}, kunde: "" };
+// Ueberlebt Navigieren und Neuladen (v241), endet mit dem Tab. Nicht im Datenstand.
+const PREIS_WAHL_KEY = "cockpit-preiswahl";
+const preisWahlLeer = () => ({ laengen: {}, nutzung: 0, extras: {}, prozente: {}, kunde: "", plaetze: "" });
+const preisWahl = preisWahlLeer();
+try { Object.assign(preisWahl, JSON.parse(sessionStorage.getItem(PREIS_WAHL_KEY) || "{}")); } catch (_) {}
+function preisWahlMerken() {
+  try { sessionStorage.setItem(PREIS_WAHL_KEY, JSON.stringify(preisWahl)); } catch (_) {}
+}
+function preisWahlBelegt(w) {
+  return Boolean(w.kunde.trim() || w.nutzung || [w.laengen, w.extras].some((o) => Object.values(o).some(Boolean)));
+}
+// Die Auswahl merkt sich Plaetze in den Listen: andere Liste (z. B. am zweiten Geraet
+// geaendert) = falscher Preis, deshalb wird sie dann in renderPreise geleert.
+function preisPlaetze(preise) {
+  return JSON.stringify([preise.laengen, preise.nutzung, preise.extras].map((l) => l.map((x) => x.name)));
+}
+let eigenesNeuladen = false;   // die App laedt selbst neu (Update, Ordnerwechsel): nicht nachfragen
+// Sperre gegen versehentliches Neuladen (Tobias 31.12.): der Browser fragt nach,
+// solange eine Rechnung oder "Preise bearbeiten" offen ist.
+window.addEventListener("beforeunload", (e) => {
+  if (eigenesNeuladen) return;
+  if (!document.querySelector(".preis-blatt") && !(location.hash === "#/preise" && preisWahlBelegt(preisWahl))) return;
+  e.preventDefault();
+  e.returnValue = "";   // aeltere Chrome-Versionen fragen nur damit
+});
 
 function renderPreise() {
   kopfzeile("Preiskalkulation", true);
@@ -11350,10 +11373,15 @@ function renderPreise() {
     return;
   }
   const preise = preiseDaten();
+  const plaetze = preisPlaetze(preise);
+  if (preisWahl.plaetze !== plaetze) {
+    if (preisWahl.plaetze && preisWahlBelegt({ ...preisWahl, kunde: "" })) banner("Die Preisliste hat sich geändert. Bitte die Rechnung neu eingeben.");
+    Object.assign(preisWahl, preisWahlLeer(), { kunde: preisWahl.kunde, plaetze });
+  }
   const kunde = el("input", "suche");
   kunde.placeholder = "Für welche Marke? (optional)";
   kunde.value = preisWahl.kunde;
-  kunde.oninput = () => { preisWahl.kunde = kunde.value; };
+  kunde.oninput = () => { preisWahl.kunde = kunde.value; zeichnen(); };
   c.append(kunde);
 
   const zaehler = (titel, min, max, holen, setzen) => {
@@ -11417,7 +11445,14 @@ function renderPreise() {
   kopie.onclick = () => textKopieren(
     angebotText(preisRechnen(preise, preisWahl), preisWahl.kunde.trim(), preise));
   fest.append(summe, pdf);
-  knoepfe.append(kopie);
+  const leeren = el("button", "chip", "↺ Zurücksetzen");
+  leeren.onclick = () => {
+    if (!confirm("Alle Eingaben dieser Rechnung löschen?\n\nDeine Preisliste bleibt unverändert.")) return;
+    Object.assign(preisWahl, preisWahlLeer());
+    preisWahlMerken();
+    render();
+  };
+  knoepfe.append(kopie, leeren);
   const mehr = el("div", "chips");
   const aendern = el("button", "chip", "✎ Preise bearbeiten");
   aendern.onclick = sheetPreiseBearbeiten;
@@ -11429,6 +11464,8 @@ function renderPreise() {
   zeichnen();
 
   function zeichnen() {
+    preisWahlMerken();
+    leeren.disabled = !preisWahlBelegt(preisWahl);
     const r = preisRechnen(preise, preisWahl);
     ergebnis.innerHTML = "";
     pdf.disabled = kopie.disabled = !r.zeilen.length;
@@ -11479,7 +11516,7 @@ function sheetPreiseBearbeiten() {
   const neu = JSON.parse(JSON.stringify(preiseDaten()));
   // Platz jedes Eintrags beim Oeffnen: nur wenn sich Plaetze aendern, wird die Rechnung geleert
   const herkunft = new Map(PREIS_REITER.flatMap((R) => neu[R.key].map((x, i) => [x, R.key + i])));
-  const wrap = el("div");
+  const wrap = el("div", "preis-blatt");
   const leiste = el("div", "chips reiter zweizeilig");
   const seiten = {};
   const zeige = (key) => {
@@ -11629,6 +11666,7 @@ function sheetPreiseBearbeiten() {
     datenstand.preise = neu;
     // Die Auswahl merkt sich Plaetze in den Listen: nur bei neuen, geloeschten, verschobenen Eintraegen leeren
     if (verschoben) Object.assign(preisWahl, { laengen: {}, nutzung: 0, extras: {}, prozente: {} });
+    preisWahl.plaetze = preisPlaetze(neu);   // nur umbenannt: Rechnung bleibt
     listeVeraltet = true;
     datenstandPersistieren();
     history.back();
@@ -16390,6 +16428,7 @@ async function pfadeUebernehmen(neu) {
         antwort("speicher"); return;
       }
       antwort("neu-laden");
+      eigenesNeuladen = true;
       location.reload();
       await new Promise(() => {});      // Kette bleibt zu bis zum Neuladen
     });
@@ -20263,6 +20302,7 @@ function updateBereit(sw) {
   // Kein eigener reload hier: der Worker uebernimmt, dadurch feuert
   // controllerchange - und DORT wird neu geladen. Eine Stelle, nicht zwei.
   jetzt.onclick = () => {
+    if (document.querySelector(".preis-blatt") && !confirm("„Preise bearbeiten“ ist noch offen. Nicht Gespeichertes geht verloren.\n\nTrotzdem laden?")) return;
     jetzt.disabled = true;
     jetzt.textContent = "Lädt …";
     wartenderWorker.postMessage("uebernehmen");
@@ -20324,6 +20364,7 @@ if ("serviceWorker" in navigator) {
     if (neuGeladen) return; // Schutz gegen Reload-Schleife
     neuGeladen = true;
     sessionStorage.setItem("cockpit-update", "1"); // Banner nach dem Reload
+    eigenesNeuladen = true;
     location.reload();
   });
   if (sessionStorage.getItem("cockpit-update")) {

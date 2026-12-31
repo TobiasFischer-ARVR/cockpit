@@ -58,7 +58,7 @@ const HILFE = [
   { bereich: "Nutzungsrechte", frage: "Wie sehe ich, was bald abläuft?",
     antwort: "Tippe in „UGC“ auf die Kachel „Nutzungsrechte“. Läuft ein Recht bald ab, ist sie rot markiert. Verlängern kannst du mit „✎ Ändern / verlängern“. Abgelaufene Rechte zeigst du mit „Abgelaufene einblenden“." },
   { bereich: "Preiskalkulation", frage: "Wie berechne ich einen Preis?",
-    antwort: "Öffne im UGC Bereich „Preiskalkulation“ und stelle bei jeder Videolänge ein, wie viele Videos es werden. Ab 3 bzw. 5 Videos zieht die App den Paketrabatt selbst ab. Wähle die Nutzung und die Extras. Bei Rohmaterial und Exklusivität trägst du den Aufschlag in % für dieses Angebot ein. Unten steht die Summe." },
+    antwort: "Öffne im UGC Bereich „Preiskalkulation“ und stelle bei jeder Videolänge ein, wie viele Videos es werden. Ab 3 bzw. 5 Videos zieht die App den Paketrabatt selbst ab. Wähle die Nutzung und die Extras. Bei Rohmaterial und Exklusivität trägst du den Aufschlag in % für dieses Angebot ein. Unten steht die Summe. Lädst du die Seite aus Versehen neu, fragt der Browser nach, und deine Eingaben bleiben erhalten. Mit „↺ Zurücksetzen“ fängst du von vorne an." },
   { bereich: "Preiskalkulation", frage: "Wie trage ich meine eigenen Preise ein?",
     antwort: "Tippe auf „✎ Preise bearbeiten“. Oben wählst du den Reiter: Videodauer, Pakete, Nutzung, Extras oder Angebot. In jedem Reiter änderst du Namen und Preise, legst mit dem Knopf ＋ unten Neues an, sortierst mit ▲ ▼ und löschst mit ✕. Pakete sortiert die App nach der Anzahl Videos. Bei Extras wird es mit % am Ende ein Aufschlag. Zum Schluss „✓ Speichern“." },
   { bereich: "Preiskalkulation", frage: "Wie lange gilt mein Angebot, und wann muss der Kunde zahlen?",
